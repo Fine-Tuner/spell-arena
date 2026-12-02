@@ -1,0 +1,63 @@
+class_name Look
+## "보이는 것"의 상수 (색, 스킬 순서 등). 게임 규칙과 무관하다.
+## 2D/3D 화면과 HUD가 같이 쓴다.
+
+## 플레이어 색 (용암의 빨강/주황과 헷갈리지 않는 색들). slot 번호로 고른다
+const PLAYER_COLORS: Array[Color] = [
+	Color("#4da6ff"), Color("#6ee06a"), Color("#b37dff"),
+	Color("#5ef0e4"), Color("#ff7ad9"), Color("#f2f2f2"),
+]
+
+const SPELL_COLORS := {
+	Tuning.Spell.FIREBALL: Color("#ff7a1a"),
+	Tuning.Spell.LIGHTNING: Color("#ffe14d"),
+	Tuning.Spell.HOMING: Color("#c77dff"),
+	Tuning.Spell.REFLECT: Color("#59c8ff"),
+	Tuning.Spell.BLINK: Color("#7dffd8"),
+}
+
+## HUD 스킬 칸 순서 (키 배치 Q E R F Space 순)
+const SPELL_ORDER: Array[int] = [
+	Tuning.Spell.FIREBALL, Tuning.Spell.LIGHTNING, Tuning.Spell.HOMING,
+	Tuning.Spell.REFLECT, Tuning.Spell.BLINK,
+]
+
+const HP_HIGH := Color("#5ddf6a")
+const HP_MID := Color("#ffd84d")
+const HP_LOW := Color("#ff4d4d")
+
+
+static func player_color(roster: Dictionary, id: int) -> Color:
+	var info: Dictionary = roster.get(id, {})
+	return PLAYER_COLORS[int(info.get("slot", 0)) % PLAYER_COLORS.size()]
+
+
+static func hp_color(ratio: float) -> Color:
+	if ratio > 0.5:
+		return HP_HIGH
+	return HP_MID if ratio > 0.25 else HP_LOW
+
+
+## 스킬 아이콘을 도형으로 그린다 (나중에 도트 아이콘으로 교체). center 기준, size = 칸 크기
+static func draw_spell_icon(ci: CanvasItem, spell: int, center: Vector2, size: float) -> void:
+	var c: Color = SPELL_COLORS.get(spell, Color.WHITE)
+	var s := size * 0.5
+	match spell:
+		Tuning.Spell.FIREBALL:
+			ci.draw_circle(center, s * 0.55, c)
+			ci.draw_circle(center + Vector2(-1, -1), s * 0.28, Color("#fff1a8"))
+		Tuning.Spell.LIGHTNING:
+			var pts := PackedVector2Array([
+				center + Vector2(s * 0.2, -s * 0.7), center + Vector2(-s * 0.25, 0),
+				center + Vector2(s * 0.2, 0), center + Vector2(-s * 0.2, s * 0.7),
+			])
+			ci.draw_polyline(pts, c, 2.0)
+		Tuning.Spell.HOMING:
+			ci.draw_circle(center + Vector2(s * 0.2, -s * 0.2), s * 0.35, c)
+			ci.draw_arc(center, s * 0.6, PI * 0.6, PI * 1.4, 8, Color(c, 0.7), 1.5)
+		Tuning.Spell.REFLECT:
+			ci.draw_arc(center, s * 0.6, -PI * 0.75, PI * 0.75, 10, c, 2.0)
+			ci.draw_line(center + Vector2(-s * 0.6, 0), center + Vector2(s * 0.1, 0), Color(c, 0.7), 1.5)
+		Tuning.Spell.BLINK:
+			for i in 3:
+				ci.draw_circle(center + Vector2(-s * 0.5 + i * s * 0.5, s * 0.3 - i * s * 0.3), s * (0.12 + i * 0.08), Color(c, 0.4 + i * 0.3))

@@ -1,17 +1,33 @@
 class_name Hud
 extends Control
 ## 게임 화면 위 UI. 상태(frame, roster)를 받아 보여주기만 한다.
-## UI 노드를 코드로 만든다 — 구조가 한 파일에 다 보이고, 수정할 때 씬 파일과 어긋날 일이 없다.
+## UI 노드를 코드로 만든다 — 구조가 한 파일에 다 보이고, 씬 파일과 어긋날 일이 없다.
+##
+##   ┌ 상태(IP/핑)          단계·라운드            점수판 ┐
+##   │ 처치 알림                                          │
+##   │                   [ 가운데 큰 안내 ]               │
+##   │                     [경기 시작]                    │
+##   └               [체력바 + 스킬 칸 5개]               ┘
 
 signal start_requested
 
 const FONT_SMALL := 8
 const FONT_NORMAL := 10
+const FONT_BIG := 24
+const FEED_SECONDS := 4.0
 
 var _status: Label
 var _phase: Label
 var _board: Label
+var _feed: Label
+var _announce: Label
+var _hint: Label
 var _start_button: Button
+var _spell_bar: SpellBar
+
+var _feed_lines: Array[Dictionary] = []   ## {text, age}
+var _announce_age := 99.0
+var _last_countdown := -1
 
 
 func _ready() -> void:
@@ -19,21 +35,65 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	# 위쪽 줄: 왼쪽 상태 / 가운데 단계 / 오른쪽 점수판 (모두 화면 폭 전체를 쓰고 정렬만 다르게)
-	_status = _top_label(FONT_SMALL, HORIZONTAL_ALIGNMENT_LEFT)
+	_status = _top_label(FONT_SMALL, HORIZONTAL_ALIGNMENT_LEFT, 3)
 	_status.modulate = Color(1, 1, 1, 0.7)
-	_phase = _top_label(FONT_NORMAL, HORIZONTAL_ALIGNMENT_CENTER)
-	_board = _top_label(FONT_SMALL, HORIZONTAL_ALIGNMENT_RIGHT)
+	_phase = _top_label(FONT_NORMAL, HORIZONTAL_ALIGNMENT_CENTER, 3)
+	_board = _top_label(FONT_SMALL, HORIZONTAL_ALIGNMENT_RIGHT, 3)
+	_feed = _top_label(FONT_SMALL, HORIZONTAL_ALIGNMENT_LEFT, 16)
+
+	_announce = _label(FONT_BIG)
+	_announce.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_announce.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_announce.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_announce.offset_left = -300
+	_announce.offset_right = 300
+	_announce.offset_top = -60
+	_announce.offset_bottom = -20
+	_announce.pivot_offset = Vector2(300, 20)
+	_announce.add_theme_constant_override("outline_size", 6)
+
+	_hint = _label(FONT_NORMAL)
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_hint.offset_left = -200
+	_hint.offset_right = 200
+	_hint.offset_top = -70
+	_hint.offset_bottom = -56
 
 	_start_button = Button.new()
 	_start_button.text = "경기 시작 (Enter)"
 	_start_button.focus_mode = Control.FOCUS_NONE
 	_start_button.add_theme_font_size_override("font_size", FONT_NORMAL)
-	_start_button.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_start_button.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_start_button.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_start_button.position.y = -40
+	_start_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_start_button.offset_left = -60
+	_start_button.offset_right = 60
+	_start_button.offset_top = -78
+	_start_button.offset_bottom = -58
 	_start_button.pressed.connect(func() -> void: start_requested.emit())
 	add_child(_start_button)
+
+	_spell_bar = SpellBar.new()
+	var w := SpellBar.bar_width()
+	_spell_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_spell_bar.offset_left = -w / 2.0
+	_spell_bar.offset_right = w / 2.0
+	_spell_bar.offset_top = -48
+	_spell_bar.offset_bottom = -4
+	_spell_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_spell_bar)
+
+
+func _process(delta: float) -> void:
+	# 가운데 안내: 잠깐 커졌다가 서서히 사라진다
+	_announce_age += delta
+	var pop := clampf(1.0 - _announce_age / 0.15, 0.0, 1.0)
+	_announce.scale = Vector2.ONE * (1.0 + pop * 0.3)
+	_announce.modulate.a = clampf(2.0 - _announce_age / 1.0, 0.0, 1.0)
+	# 처치 알림: 몇 초 뒤 사라진다
+	for line in _feed_lines:
+		line["age"] += delta
+	_feed_lines = _feed_lines.filter(func(l: Dictionary) -> bool: return l["age"] < FEED_SECONDS)
+	_feed.text = "\n".join(_feed_lines.map(func(l: Dictionary) -> String: return l["text"]))
 
 
 func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, status: String) -> void:
@@ -43,6 +103,56 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 	_start_button.disabled = roster.size() < Tuning.MIN_PLAYERS_TO_START
 	_phase.text = _phase_text(frame, roster, is_host)
 	_board.text = _board_text(roster, me)
+
+	var mine: Dictionary = frame.get("p", {}).get(me, {})
+	_spell_bar.set_state(mine, roster.get(me, {}).get("sp", {}))
+
+	# 카운트다운 숫자
+	if phase == Tuning.Phase.COUNTDOWN:
+		var n := ceili(float(frame.get("pt", 0.0)))
+		if n != _last_countdown and n > 0:
+			_last_countdown = n
+			announce(str(n))
+	else:
+		_last_countdown = -1
+
+	var dead := not mine.is_empty() and (int(mine.get("fl", 0)) & PlayerState.FLAG_ALIVE) == 0
+	_hint.text = "관전 중 · 다음 라운드를 기다려요" if dead and phase == Tuning.Phase.FIGHT else ""
+
+
+func on_event(ev: Dictionary, roster: Dictionary, me: int) -> void:
+	match ev["type"]:
+		"fight":
+			announce("시작!")
+		"round_end":
+			var w: int = ev.get("winner", 0)
+			announce("%s 승리" % _name(roster, w) if w != 0 else "무승부")
+		"match_end":
+			announce("★ %s 우승 ★" % _name(roster, ev.get("winner", 0)))
+		"match_abort":
+			announce("상대가 나가서 대기실로")
+		"shrink":
+			_push_feed("아레나가 줄어들어요!")
+		"death":
+			var victim := _name(roster, ev["id"])
+			var by: int = ev.get("by", 0)
+			if by != 0 and by != ev["id"]:
+				_push_feed("%s → %s" % [_name(roster, by), victim])
+			else:
+				_push_feed("%s 용암에 빠짐" % victim)
+			if ev["id"] == me:
+				announce("탈락!")
+
+
+func announce(text: String) -> void:
+	_announce.text = text
+	_announce_age = 0.0
+
+
+func _push_feed(text: String) -> void:
+	_feed_lines.append({"text": text, "age": 0.0})
+	if _feed_lines.size() > 5:
+		_feed_lines.pop_front()
 
 
 func _phase_text(frame: Dictionary, roster: Dictionary, is_host: bool) -> String:
@@ -54,25 +164,16 @@ func _phase_text(frame: Dictionary, roster: Dictionary, is_host: bool) -> String
 				return "대기실 · 상대를 기다리는 중 (스킬 연습 가능)"
 			return "대기실 · Enter로 경기 시작" if is_host else "대기실 · 호스트가 시작하길 기다리는 중"
 		Tuning.Phase.COUNTDOWN:
-			return "라운드 %d · %d" % [round_no, left]
+			return "라운드 %d" % round_no
 		Tuning.Phase.FIGHT:
 			return "라운드 %d · 아레나 축소까지 %d초" % [round_no, ceili(float(frame.get("st", 0.0)))]
 		Tuning.Phase.ROUND_END:
-			var winner: int = frame.get("rw", 0)
-			return "라운드 %d 승리: %s" % [round_no, _name(roster, winner)] if winner != 0 else "라운드 %d 무승부" % round_no
+			return "라운드 %d 종료" % round_no
 		Tuning.Phase.SHOP:
 			return "상점 · 다음 라운드까지 %d초" % left
 		Tuning.Phase.MATCH_END:
-			return "★ %s 경기 승리! ★" % _name(roster, frame.get("mw", 0))
+			return "경기 종료"
 	return ""
-
-
-static func _name(roster: Dictionary, id: int) -> String:
-	return str(roster.get(id, {}).get("name", "?"))
-
-
-func on_event(_ev: Dictionary, _roster: Dictionary, _me: int) -> void:
-	pass
 
 
 func _board_text(roster: Dictionary, me: int) -> String:
@@ -93,6 +194,10 @@ static func platform_label(platform: int) -> String:
 	return "PC"
 
 
+static func _name(roster: Dictionary, id: int) -> String:
+	return str(roster.get(id, {}).get("name", "?"))
+
+
 func _label(font_size: int) -> Label:
 	var l := Label.new()
 	l.add_theme_font_size_override("font_size", font_size)
@@ -103,11 +208,11 @@ func _label(font_size: int) -> Label:
 	return l
 
 
-func _top_label(font_size: int, align: HorizontalAlignment) -> Label:
+func _top_label(font_size: int, align: HorizontalAlignment, top: float) -> Label:
 	var l := _label(font_size)
 	l.horizontal_alignment = align
 	l.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	l.offset_left = 4
 	l.offset_right = -4
-	l.offset_top = 3
+	l.offset_top = top
 	return l

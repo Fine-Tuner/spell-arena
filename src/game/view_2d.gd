@@ -6,11 +6,6 @@ extends Node2D
 ## 3D 화면도 같은 함수(screen_to_world / render / play_event / show_move_marker)를 가지면
 ## game.gd는 바꿀 필요가 없다.
 
-## 용암(빨강/주황)과 헷갈리지 않는 플레이어 색
-const PLAYER_COLORS: Array[Color] = [
-	Color("#4da6ff"), Color("#6ee06a"), Color("#b37dff"),
-	Color("#5ef0e4"), Color("#ff7ad9"), Color("#f2f2f2"),
-]
 const LAVA := Color("#5c140c")
 const LAVA_GLOW := Color("#ff7a1a")
 const STONE := Color("#3b3848")
@@ -52,11 +47,6 @@ func show_move_marker(world_pos: Vector2) -> void:
 	_add_effect({"kind": "marker", "pos": world_pos, "life": 0.35, "color": Color(0.55, 1.0, 0.55)})
 
 
-static func player_color(roster: Dictionary, id: int) -> Color:
-	var info: Dictionary = roster.get(id, {})
-	return PLAYER_COLORS[int(info.get("slot", 0)) % PLAYER_COLORS.size()]
-
-
 func _add_effect(e: Dictionary) -> void:
 	e["age"] = 0.0
 	_effects.append(e)
@@ -93,7 +83,7 @@ func _draw_arena() -> void:
 func _draw_player(id: int, p: Dictionary) -> void:
 	var pos: Vector2 = p["pos"]
 	var alive := (int(p["fl"]) & PlayerState.FLAG_ALIVE) != 0
-	var color := player_color(_roster, id)
+	var color := Look.player_color(_roster, id)
 	var r := Tuning.PLAYER_RADIUS
 	var body := Rect2(pos - Vector2(r, r), Vector2(r, r) * 2.0)
 	if not alive:
@@ -109,8 +99,7 @@ func _draw_player(id: int, p: Dictionary) -> void:
 	var ratio := clampf(float(p.get("hp", Tuning.PLAYER_MAX_HP)) / Tuning.PLAYER_MAX_HP, 0.0, 1.0)
 	var bar := Rect2(pos + Vector2(-8, -r - 5), Vector2(16, 2))
 	draw_rect(bar, Color(0, 0, 0, 0.6))
-	var hp_color := Color("#5ddf6a") if ratio > 0.5 else (Color("#ffd84d") if ratio > 0.25 else Color("#ff4d4d"))
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), hp_color)
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), Look.hp_color(ratio))
 	# 이름
 	var info: Dictionary = _roster.get(id, {})
 	var font := ThemeDB.fallback_font
