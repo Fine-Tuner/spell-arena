@@ -20,6 +20,13 @@ var _effects: Array[Dictionary] = []   ## {kind, pos, age, life, color, ...}
 var _aim := {}   ## 모바일 조준선 {spell, dir}
 
 
+func _ready() -> void:
+	# 화면 비율이 16:9가 아니어도(폰) 아레나가 가운데 오도록 카메라를 아레나 중심에 둔다
+	var cam := Camera2D.new()
+	cam.position = Tuning.ARENA_CENTER
+	add_child(cam)
+
+
 func screen_to_world(screen_pos: Vector2) -> Vector2:
 	return get_canvas_transform().affine_inverse() * screen_pos
 
@@ -75,7 +82,7 @@ func _add_effect(e: Dictionary) -> void:
 # ─────────────────────────── 그리기 ───────────────────────────
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, Tuning.WORLD_SIZE), LAVA)
+	draw_rect(Rect2(Vector2.ZERO, Tuning.WORLD_SIZE).grow(600.0), LAVA)  # 넓은 화면에서도 용암이 끝까지
 	if _frame.is_empty():
 		return
 	_draw_arena()
