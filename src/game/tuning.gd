@@ -89,3 +89,12 @@ static func spell_cooldown(spell: int, level: int) -> float:
 
 static func spell_power(level: int) -> float:
 	return pow(LEVEL_POWER_MULT, level - 1)
+
+
+## 상점 가격. level = 지금 레벨 (0 = 없음). 살 수 없으면(최대 레벨) -1
+## 강화 비용은 레벨이 오를수록 커진다: upgrade_cost × 현재 레벨
+static func spell_price(spell: int, level: int) -> int:
+	if level >= MAX_SPELL_LEVEL:
+		return -1
+	var data: Dictionary = SPELLS[spell]
+	return int(data["cost"]) if level == 0 else int(data["upgrade_cost"]) * level

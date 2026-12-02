@@ -16,6 +16,14 @@ const SPELL_COLORS := {
 	Tuning.Spell.BLINK: Color("#7dffd8"),
 }
 
+const SPELL_DESCRIPTIONS := {
+	Tuning.Spell.FIREBALL: "직선으로 날아가 맞으면 밀쳐낸다",
+	Tuning.Spell.LIGHTNING: "짧은 사거리, 즉시 강하게 밀친다",
+	Tuning.Spell.HOMING: "느리지만 가까운 적을 따라간다",
+	Tuning.Spell.REFLECT: "잠깐 투사체를 튕겨내고 번개를 막는다",
+	Tuning.Spell.BLINK: "조준한 곳으로 순간이동",
+}
+
 ## HUD 스킬 칸 순서 (키 배치 Q E R F Space 순)
 const SPELL_ORDER: Array[int] = [
 	Tuning.Spell.FIREBALL, Tuning.Spell.LIGHTNING, Tuning.Spell.HOMING,

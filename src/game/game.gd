@@ -43,6 +43,7 @@ func _ready() -> void:
 	_input.leave_requested.connect(_leave)
 	_hud.start_requested.connect(_on_start_requested)
 	_hud.add_bot_requested.connect(_add_bot)
+	_hud.buy_requested.connect(_on_buy_requested)
 	_hud.remove_bot_requested.connect(_remove_bot)
 
 	if multiplayer.is_server():
@@ -51,6 +52,11 @@ func _ready() -> void:
 		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 		for i in DevArgs.value("bots").to_int():
 			_add_bot()
+		if DevArgs.has("shop-test"):  # 화면 확인용: 바로 상점 단계로
+			_sim.start_match()
+			_sim.phase = Tuning.Phase.SHOP
+			_sim.phase_time = 60.0
+			_sim.players[multiplayer.get_unique_id()].gold = 30
 	else:
 		multiplayer.server_disconnected.connect(_leave.bind("호스트와 연결이 끊어졌어요."))
 		# 씬 로딩이 끝났다고 호스트에게 알린다. 그 전에 RPC가 오면 받을 노드가 없어서 오류가 난다.
@@ -87,7 +93,10 @@ func _host_tick(delta: float) -> void:
 		_sim.start_match()
 	for id: int in _bots:
 		_bots[id].think(_curr_frame, id, _roster, _sim.players[id].input, delta)
+	var was_shop := _sim.phase == Tuning.Phase.SHOP
 	_sim.step(delta)
+	if _sim.phase == Tuning.Phase.SHOP and not was_shop:
+		_bots_go_shopping()
 	_prev_frame = _curr_frame
 	_curr_frame = _sim.snapshot()
 
@@ -118,6 +127,22 @@ func _on_peer_disconnected(id: int) -> void:
 func _on_start_requested() -> void:
 	if multiplayer.is_server():
 		_sim.start_match()
+
+
+func _on_buy_requested(spell: int) -> void:
+	if multiplayer.is_server():
+		_sim.buy(multiplayer.get_unique_id(), spell)
+	else:
+		_request_buy.rpc_id(1, spell)
+
+
+func _bots_go_shopping() -> void:
+	for id: int in _bots:
+		var p: PlayerState = _sim.players[id]
+		for i in 8:
+			var spell := _bots[id].choose_purchase(p.spells, p.gold)
+			if spell < 0 or not _sim.buy(id, spell):
+				break
 
 
 ## 연습용 봇 추가 (대기실에서만)
@@ -154,6 +179,12 @@ func _client_ready(player_name: String, platform: int) -> void:
 	_ready_peers.append(id)
 	var safe_platform := Tuning.Platform.MOBILE if platform == Tuning.Platform.MOBILE else Tuning.Platform.PC
 	_sim.add_player(id, Net.clean_name(player_name, id), safe_platform)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_buy(spell: int) -> void:
+	if multiplayer.is_server():
+		_sim.buy(multiplayer.get_remote_sender_id(), spell)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)

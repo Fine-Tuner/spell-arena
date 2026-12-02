@@ -136,6 +136,24 @@ func _aim(from: Vector2, target: Vector2, target_id: int, projectile_speed: floa
 	return from + aim.rotated(_rng.randf_range(-AIM_ERROR, AIM_ERROR))
 
 
+# ─────────────────────────── 상점 ───────────────────────────
+
+## 살 스킬을 고른다 (없으면 -1). 새 스킬을 먼저, 그다음 강화.
+func choose_purchase(owned: Dictionary, gold: int) -> int:
+	var wishlist: Array[int] = [Tuning.Spell.LIGHTNING, Tuning.Spell.HOMING, Tuning.Spell.REFLECT]
+	wishlist.shuffle()
+	for spell in wishlist:
+		if not owned.has(spell) and Tuning.spell_price(spell, 0) <= gold:
+			return spell
+	var upgrades: Array = owned.keys()
+	upgrades.shuffle()
+	for spell: int in upgrades:
+		var price := Tuning.spell_price(spell, owned[spell])
+		if price >= 0 and price <= gold:
+			return spell
+	return -1
+
+
 # ─────────────────────────── 도우미 ───────────────────────────
 
 func _track_velocities(frame: Dictionary) -> void:

@@ -74,6 +74,22 @@ func start_match() -> bool:
 	return true
 
 
+## 상점: 스킬 구매(없으면) 또는 강화(있으면). 라운드 사이 상점 단계에서만.
+func buy(id: int, spell: int) -> bool:
+	var p: PlayerState = players.get(id)
+	if p == null or phase != Phase.SHOP or not Tuning.SPELLS.has(spell):
+		return false
+	var level: int = p.spells.get(spell, 0)
+	var price := Tuning.spell_price(spell, level)
+	if price < 0 or p.gold < price:
+		return false
+	p.gold -= price
+	p.spells[spell] = level + 1
+	roster_dirty = true
+	_emit("buy", {"id": id, "spell": spell, "level": level + 1})
+	return true
+
+
 ## 데미지가 들어가는 단계인가 (대기실에서는 넉백만 있고 데미지는 없다)
 func damage_enabled() -> bool:
 	return phase == Phase.FIGHT

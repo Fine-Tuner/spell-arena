@@ -9,6 +9,7 @@ class_name DevArgs
 ##   --autostart          (호스트) 2명 이상이면 바로 경기 시작
 ##   --name=이름          닉네임 지정 (저장 안 함)
 ##   --mobile             모바일 조작으로 실행 (PC에서 터치 UI 테스트)
+##   --shop-test          (호스트) 바로 상점 단계로 (봇이 1명 이상 있어야 함)
 ##   --screenshot=경로    화면을 PNG로 저장 (--shot-delay=초, 기본 2초)
 ##
 ## 예) godot --headless --path . -- --host --bot --test-seconds=5

@@ -362,6 +362,38 @@ func test_join_mid_match_spectates() -> void:
 	t.check(not late.alive, "경기 중 들어오면 다음 라운드까지 관전")
 
 
+# ─────────────────────────── 상점 ───────────────────────────
+
+func test_shop_buy_and_upgrade() -> void:
+	var sim := _sim(2)
+	sim.start_match()
+	var p := _player(sim, 1)
+	p.gold = 100
+	t.check(not sim.buy(1, Tuning.Spell.LIGHTNING), "상점 단계가 아니면 못 삼")
+	sim.phase = Tuning.Phase.SHOP
+	var cost := Tuning.spell_price(Tuning.Spell.LIGHTNING, 0)
+	t.check(sim.buy(1, Tuning.Spell.LIGHTNING), "구매")
+	t.check(p.spells.get(Tuning.Spell.LIGHTNING) == 1 and p.gold == 100 - cost, "1레벨 + 골드 차감")
+	var up := Tuning.spell_price(Tuning.Spell.LIGHTNING, 1)
+	t.check(sim.buy(1, Tuning.Spell.LIGHTNING), "강화")
+	t.check(p.spells[Tuning.Spell.LIGHTNING] == 2 and p.gold == 100 - cost - up, "2레벨 + 강화 비용")
+	sim.buy(1, Tuning.Spell.LIGHTNING)
+	t.check(not sim.buy(1, Tuning.Spell.LIGHTNING), "최대 레벨 이상은 불가")
+	p.gold = 0
+	t.check(not sim.buy(1, Tuning.Spell.HOMING), "골드가 부족하면 불가")
+
+
+func test_upgrade_makes_spell_stronger() -> void:
+	var weak := _duel()
+	var strong := _duel()
+	strong.players[1].spells[Tuning.Spell.FIREBALL] = Tuning.MAX_SPELL_LEVEL
+	for sim: Sim in [weak, strong]:
+		_cast(sim, 1, Tuning.Spell.FIREBALL, _player(sim, 2).position)
+		_run(sim, 1.5)
+	t.check(_player(strong, 2).position.x > _player(weak, 2).position.x + 10.0, "강화하면 넉백이 세짐")
+	t.check(Tuning.spell_cooldown(Tuning.Spell.FIREBALL, 3) < Tuning.spell_cooldown(Tuning.Spell.FIREBALL, 1), "강화하면 쿨다운 감소")
+
+
 func test_snapshot_lerp_skips_warp() -> void:
 	var a := {"t": 1, "ph": 0, "p": {1: {"pos": Vector2(0, 0), "f": 0.0, "w": 1}}}
 	var b := {"t": 3, "ph": 0, "p": {1: {"pos": Vector2(100, 0), "f": 0.0, "w": 1}}}

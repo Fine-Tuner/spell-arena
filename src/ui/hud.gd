@@ -12,6 +12,7 @@ extends Control
 signal start_requested
 signal add_bot_requested
 signal remove_bot_requested
+signal buy_requested(spell: int)
 
 const FONT_SMALL := 8
 const FONT_NORMAL := 10
@@ -27,6 +28,7 @@ var _hint: Label
 var _start_button: Button
 var _bot_buttons: HBoxContainer
 var _spell_bar: SpellBar
+var _shop: ShopPanel
 
 var _feed_lines: Array[Dictionary] = []   ## {text, age}
 var _announce_age := 99.0
@@ -103,6 +105,14 @@ func _ready() -> void:
 	_spell_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_spell_bar)
 
+	_shop = ShopPanel.new()
+	_shop.visible = false
+	_shop.buy_requested.connect(func(spell: int) -> void: buy_requested.emit(spell))
+	add_child(_shop)
+	_shop.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_shop.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_shop.grow_vertical = Control.GROW_DIRECTION_BOTH
+
 
 func _process(delta: float) -> void:
 	# 가운데 안내: 잠깐 커졌다가 서서히 사라진다
@@ -127,7 +137,11 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 	_board.text = _board_text(roster, me)
 
 	var mine: Dictionary = frame.get("p", {}).get(me, {})
-	_spell_bar.set_state(mine, roster.get(me, {}).get("sp", {}))
+	var my_info: Dictionary = roster.get(me, {})
+	_spell_bar.set_state(mine, my_info.get("sp", {}))
+	_shop.visible = phase == Tuning.Phase.SHOP and not my_info.is_empty()
+	if _shop.visible:
+		_shop.refresh(my_info.get("sp", {}), my_info.get("g", 0))
 
 	# 카운트다운 숫자
 	if phase == Tuning.Phase.COUNTDOWN:
