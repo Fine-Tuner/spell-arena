@@ -258,10 +258,70 @@ func _try_cast(p: PlayerState, spell: int) -> void:
 	p.facing = dir.angle()
 	p.cast_time = Tuning.CAST_ANIM_TIME
 	p.cooldowns[spell] = Tuning.spell_cooldown(spell, level)
+	_emit("cast", {"id": p.id, "spell": spell, "pos": p.position, "dir": dir})
 	match spell:
 		Tuning.Spell.FIREBALL:
 			_spawn_projectile(p, spell, level, dir)
-	_emit("cast", {"id": p.id, "spell": spell, "pos": p.position, "dir": dir})
+		Tuning.Spell.HOMING:
+			var proj := _spawn_projectile(p, spell, level, dir)
+			proj.turn_rate = Tuning.SPELLS[spell]["turn_rate"]
+			proj.homing_target = _nearest_enemy(p.id, p.input.cast_aim)
+		Tuning.Spell.LIGHTNING:
+			_cast_lightning(p, level, dir)
+		Tuning.Spell.REFLECT:
+			p.shield_time = float(Tuning.SPELLS[spell]["duration"]) * Tuning.spell_power(level)
+		Tuning.Spell.BLINK:
+			_blink(p, level, dir)
+
+
+## 번개: 즉시 판정되는 직선. 가장 먼저 닿는 한 명만 맞는다. 반사막은 번개를 막는다.
+func _cast_lightning(p: PlayerState, level: int, dir: Vector2) -> void:
+	var data: Dictionary = Tuning.SPELLS[Tuning.Spell.LIGHTNING]
+	var power := Tuning.spell_power(level)
+	var from := p.position + dir * Tuning.PLAYER_RADIUS
+	var to := from + dir * float(data["range"])
+	var victim: PlayerState = null
+	var best := INF
+	for other: PlayerState in players.values():
+		if other == p or not other.alive:
+			continue
+		var t := Geometry2D.segment_intersects_circle(from, to, other.position, Tuning.PLAYER_RADIUS + 2.0)
+		if t >= 0.0 and t < best:
+			best = t
+			victim = other
+	if victim:
+		to = from + (to - from) * best
+		if victim.shield_time > 0.0:
+			_emit("reflect", {"id": victim.id, "pos": to})
+		else:
+			_hit(victim, p.id, dir, float(data["damage"]) * power, float(data["knockback"]) * power, Tuning.Spell.LIGHTNING)
+	_emit("lightning", {"id": p.id, "from": from, "to": to, "hit": victim != null})
+
+
+## 점멸: 조준 지점 쪽으로 순간이동 (최대 사거리까지). 넉백 관성은 그대로 남는다.
+func _blink(p: PlayerState, level: int, dir: Vector2) -> void:
+	var max_range := float(Tuning.SPELLS[Tuning.Spell.BLINK]["range"]) * Tuning.spell_power(level)
+	var aim_dist := p.position.distance_to(p.input.cast_aim)
+	var dist := minf(max_range, aim_dist) if aim_dist > 1.0 else max_range
+	var from := p.position
+	var r := Tuning.PLAYER_RADIUS
+	p.position = (from + dir * dist).clamp(Vector2(r, r), Tuning.WORLD_SIZE - Vector2(r, r))
+	p.warp += 1
+	p.cancel_move_order()
+	_emit("blink", {"id": p.id, "from": from, "to": p.position})
+
+
+func _nearest_enemy(owner_id: int, point: Vector2) -> int:
+	var best_id := 0
+	var best := INF
+	for p: PlayerState in players.values():
+		if p.id == owner_id or not p.alive:
+			continue
+		var d := point.distance_to(p.position)
+		if d < best:
+			best = d
+			best_id = p.id
+	return best_id
 
 
 func _spawn_projectile(p: PlayerState, spell: int, level: int, dir: Vector2) -> Projectile:
@@ -283,8 +343,10 @@ func _spawn_projectile(p: PlayerState, spell: int, level: int, dir: Vector2) -> 
 
 
 func _update_projectiles(dt: float) -> void:
-	# 1) 이동
+	# 1) 이동 (유도탄은 목표 쪽으로 조금씩 회전)
 	for proj in projectiles:
+		if proj.kind == Tuning.Spell.HOMING:
+			_steer(proj, dt)
 		proj.position += proj.velocity * dt
 		proj.life -= dt
 		if proj.life <= 0.0 or not Rect2(Vector2.ZERO, Tuning.WORLD_SIZE).grow(20.0).has_point(proj.position):
@@ -314,11 +376,39 @@ func _update_projectiles(dt: float) -> void:
 			if not p.alive or p.id == proj.owner:
 				continue
 			if proj.position.distance_to(p.position) < proj.radius + Tuning.PLAYER_RADIUS:
-				_hit(p, proj.owner, proj.velocity.normalized(), proj.damage, proj.knockback, proj.kind)
-				proj.dead = true
+				if p.shield_time > 0.0:
+					_reflect(proj, p)
+				else:
+					_hit(p, proj.owner, proj.velocity.normalized(), proj.damage, proj.knockback, proj.kind)
+					proj.dead = true
 				break
 
 	projectiles = projectiles.filter(func(proj: Projectile) -> bool: return not proj.dead)
+
+
+func _steer(proj: Projectile, dt: float) -> void:
+	var target: PlayerState = players.get(proj.homing_target)
+	if target == null or not target.alive:
+		proj.homing_target = _nearest_enemy(proj.owner, proj.position)
+		target = players.get(proj.homing_target)
+		if target == null:
+			return
+	var diff := angle_difference(proj.velocity.angle(), (target.position - proj.position).angle())
+	var max_turn := proj.turn_rate * dt
+	proj.velocity = proj.velocity.rotated(clampf(diff, -max_turn, max_turn))
+
+
+## 반사막: 투사체를 튕겨내고 주인을 바꾼다 (유도탄은 원래 쏜 사람을 쫓아간다)
+func _reflect(proj: Projectile, by: PlayerState) -> void:
+	var away := (proj.position - by.position).normalized()
+	if away == Vector2.ZERO:
+		away = -proj.velocity.normalized()
+	var original_owner := proj.owner
+	proj.velocity = away * proj.velocity.length()
+	proj.owner = by.id
+	proj.homing_target = original_owner
+	proj.life = maxf(proj.life, 1.0)
+	_emit("reflect", {"id": by.id, "pos": proj.position})
 
 
 ## 피격: 넉백 + (전투 중이면) 데미지 + 처치 크레딧 기록

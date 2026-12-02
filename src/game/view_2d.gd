@@ -41,6 +41,14 @@ func play_event(ev: Dictionary) -> void:
 			_add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.2, "color": Color(1, 1, 1, 0.4), "size": 5.0})
 		"death":
 			_add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.6, "color": Color("#ff7a1a"), "size": 26.0})
+		"lightning":
+			_add_effect({"kind": "bolt", "from": ev["from"], "to": ev["to"], "life": 0.18, "color": Look.SPELL_COLORS[Tuning.Spell.LIGHTNING], "seed": randi()})
+		"blink":
+			var c: Color = Look.SPELL_COLORS[Tuning.Spell.BLINK]
+			_add_effect({"kind": "ring", "pos": ev["from"], "life": 0.3, "color": c, "size": 12.0})
+			_add_effect({"kind": "ring", "pos": ev["to"], "life": 0.3, "color": c, "size": 12.0})
+		"reflect":
+			_add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.25, "color": Look.SPELL_COLORS[Tuning.Spell.REFLECT], "size": 10.0})
 
 
 func show_move_marker(world_pos: Vector2) -> void:
@@ -95,6 +103,8 @@ func _draw_player(id: int, p: Dictionary) -> void:
 	draw_line(pos + dir * (r + 2.0), pos + dir * (r + 7.0), Color(1, 1, 1, 0.9), 1.0)
 	if id == _me:
 		draw_rect(body.grow(1.0), Color.WHITE, false, 1.0)
+	if int(p["fl"]) & PlayerState.FLAG_SHIELD:
+		draw_arc(pos, r + 5.0, 0.0, TAU, 20, Look.SPELL_COLORS[Tuning.Spell.REFLECT], 1.5)
 	# 체력바
 	var ratio := clampf(float(p.get("hp", Tuning.PLAYER_MAX_HP)) / Tuning.PLAYER_MAX_HP, 0.0, 1.0)
 	var bar := Rect2(pos + Vector2(-8, -r - 5), Vector2(16, 2))
@@ -111,13 +121,10 @@ func _draw_player(id: int, p: Dictionary) -> void:
 func _draw_projectile(j: Dictionary) -> void:
 	var pos: Vector2 = j["pos"]
 	var dir := Vector2.from_angle(j["a"])
-	match int(j["k"]):
-		Tuning.Spell.FIREBALL:
-			draw_line(pos - dir * 9.0, pos, Color(1.0, 0.45, 0.1, 0.5), 3.0)
-			draw_circle(pos, 4.0, Color("#ff7a1a"))
-			draw_circle(pos, 2.0, Color("#fff1a8"))
-		_:
-			draw_circle(pos, 4.0, Color("#c77dff"))
+	var c: Color = Look.SPELL_COLORS.get(int(j["k"]), Color.WHITE)
+	draw_line(pos - dir * 9.0, pos, Color(c, 0.5), 3.0)
+	draw_circle(pos, 4.0, c)
+	draw_circle(pos, 2.0, c.lightened(0.6))
 
 
 func _draw_effect(e: Dictionary) -> void:
@@ -125,6 +132,17 @@ func _draw_effect(e: Dictionary) -> void:
 	match e["kind"]:
 		"marker":
 			draw_arc(e["pos"], lerpf(7.0, 2.0, k), 0.0, TAU, 16, Color(e["color"], 1.0 - k), 1.0)
+		"bolt":
+			var from: Vector2 = e["from"]
+			var to: Vector2 = e["to"]
+			var rng := RandomNumberGenerator.new()
+			rng.seed = e["seed"]
+			var pts := PackedVector2Array([from])
+			var normal := (to - from).orthogonal().normalized()
+			for i in range(1, 8):
+				pts.append(from.lerp(to, i / 8.0) + normal * rng.randf_range(-4.0, 4.0))
+			pts.append(to)
+			draw_polyline(pts, Color(e["color"], 1.0 - k), 2.0)
 		"ring":
 			var size: float = e["size"]
 			draw_arc(e["pos"], lerpf(size * 0.3, size, k), 0.0, TAU, 20, Color(e["color"], (1.0 - k) * e["color"].a), 2.0)

@@ -168,6 +168,78 @@ func test_unowned_spell_cannot_cast() -> void:
 	t.check(sim.projectiles.is_empty(), "갖고 있지 않은 스킬은 못 씀")
 
 
+# ─────────────────────────── 스킬: 점멸 · 번개 · 유도탄 · 반사막 ───────────────────────────
+
+func test_blink_teleports_up_to_range() -> void:
+	var sim := _duel(200.0)
+	var p := _player(sim, 1)
+	var start := p.position
+	var max_range := float(Tuning.SPELLS[Tuning.Spell.BLINK]["range"])
+	_cast(sim, 1, Tuning.Spell.BLINK, start + Vector2(0, -40))
+	sim.step(DT)
+	t.check(p.position.distance_to(start + Vector2(0, -40)) < 0.5, "조준 지점이 가까우면 그 자리로")
+	p.cooldowns.clear()
+	var before := p.position
+	_cast(sim, 1, Tuning.Spell.BLINK, before + Vector2(0, -1000))
+	sim.step(DT)
+	t.check(absf(before.distance_to(p.position) - max_range) < 0.5, "멀면 최대 사거리까지만 (%.1f)" % before.distance_to(p.position))
+
+
+func test_lightning_hits_first_in_line() -> void:
+	var sim := _sim(3)
+	sim.phase = Tuning.Phase.FIGHT
+	_player(sim, 1).position = Vector2(200, 180)
+	_player(sim, 2).position = Vector2(260, 180)
+	_player(sim, 3).position = Vector2(300, 180)
+	_cast(sim, 1, Tuning.Spell.LIGHTNING, Vector2(400, 180))
+	sim.step(DT)
+	t.check(_player(sim, 2).hp < Tuning.PLAYER_MAX_HP, "앞에 있는 사람이 맞음")
+	t.check(_player(sim, 3).hp == Tuning.PLAYER_MAX_HP, "뒤에 있는 사람은 안 맞음")
+	t.check(_player(sim, 2).knock_velocity.x > 0.0, "즉시 넉백")
+
+
+func test_lightning_has_short_range() -> void:
+	var sim := _duel(float(Tuning.SPELLS[Tuning.Spell.LIGHTNING]["range"]) + 40.0)
+	sim.phase = Tuning.Phase.FIGHT
+	_cast(sim, 1, Tuning.Spell.LIGHTNING, _player(sim, 2).position)
+	sim.step(DT)
+	t.check(_player(sim, 2).hp == Tuning.PLAYER_MAX_HP, "사거리 밖은 안 맞음")
+
+
+func test_homing_curves_to_target() -> void:
+	var sim := _sim(2)
+	sim.phase = Tuning.Phase.FIGHT
+	_player(sim, 1).position = Vector2(200, 180)
+	_player(sim, 2).position = Vector2(320, 240)  # 비스듬히 아래
+	_cast(sim, 1, Tuning.Spell.HOMING, Vector2(320, 240))
+	sim.step(DT)
+	# 일부러 엉뚱한 방향으로 돌려놓아도 따라가야 한다
+	sim.projectiles[0].velocity = Vector2.RIGHT * sim.projectiles[0].velocity.length()
+	_run(sim, 3.0)
+	t.check(_player(sim, 2).hp < Tuning.PLAYER_MAX_HP, "유도탄이 휘어서 맞음")
+
+
+func test_reflect_returns_projectile() -> void:
+	var sim := _duel(140.0)
+	sim.phase = Tuning.Phase.FIGHT
+	_cast(sim, 2, Tuning.Spell.REFLECT, _player(sim, 2).position)
+	_cast(sim, 1, Tuning.Spell.FIREBALL, _player(sim, 2).position)
+	_run(sim, 1.5)
+	t.check(_player(sim, 2).hp == Tuning.PLAYER_MAX_HP, "반사막을 켠 사람은 안 맞음")
+	t.check(_player(sim, 1).hp < Tuning.PLAYER_MAX_HP, "튕겨낸 화염구가 쏜 사람에게 맞음")
+	t.check(_player(sim, 1).last_hitter == 2, "반사하면 반사한 사람의 공격이 됨")
+
+
+func test_reflect_blocks_lightning() -> void:
+	var sim := _duel(80.0)
+	sim.phase = Tuning.Phase.FIGHT
+	_cast(sim, 2, Tuning.Spell.REFLECT, _player(sim, 2).position)
+	sim.step(DT)
+	_cast(sim, 1, Tuning.Spell.LIGHTNING, _player(sim, 2).position)
+	sim.step(DT)
+	t.check(_player(sim, 2).hp == Tuning.PLAYER_MAX_HP, "반사막은 번개도 막음")
+
+
 # ─────────────────────────── 용암 · 사망 · 축소 ───────────────────────────
 
 func test_lava_damage_only_in_fight() -> void:

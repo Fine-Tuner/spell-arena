@@ -79,6 +79,11 @@ func cancel_orders() -> void:
 	_done_cast_seq = input.cast_seq
 
 
+## 진행 중인 우클릭 이동을 취소한다 (점멸 뒤에 원래 목표로 걸어가지 않게)
+func cancel_move_order() -> void:
+	_done_target_seq = input.target_seq
+
+
 ## 아직 처리하지 않은 스킬 요청을 꺼낸다. 없으면 -1.
 ## 쿨다운 중이어도 요청은 소비된다 (쿨다운 끝나고 저절로 나가지 않게).
 func take_cast_request() -> int:
