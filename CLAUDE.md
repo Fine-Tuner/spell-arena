@@ -24,7 +24,7 @@
 | 렌더러 | Compatibility (PC·모바일·웹 호환) |
 | 로직 좌표 | 시뮬레이션은 2D(x, y). 3D 화면에서는 (x, 0, y) |
 | 네트워크 | 호스트 권한. 입력 → 호스트 60Hz 시뮬 → 30Hz 스냅샷 → 클라이언트 보간 |
-| 전송 계층 | ENet (IP 직접). `src/autoload/net.gd`만 바꾸면 교체 가능 |
+| 전송 계층 | ENet (IP 직접). `src/autoload/net.gd`만 바꾸면 교체 가능. 같은 와이파이 방 찾기는 UDP 브로드캐스트(24681) |
 
 ## 네트워크 규칙
 - 판정은 호스트만 한다. 클라이언트는 입력을 보내고 그리기만 한다
@@ -34,7 +34,8 @@
 - 자기 캐릭터 예측(client-side prediction)은 아직 없음
 
 ## 테스트
-- 로직 테스트: `godot --headless --path . -s tests/run_tests.gd`
+- 로직 테스트: `godot --headless --path . -s tests/run_tests.gd` (새 class_name 파일을 만들었으면 먼저 `godot --headless --path . --import`)
+- 고속 봇 경기: `godot --headless --fixed-fps 60 --path . -- --host --bot --bots=3 --autostart --log-events --test-seconds=600` → 10분을 몇 초에 시뮬레이션
 - 2인 네트워크 테스트 (스크립트 오류 + 동기화):
   ```
   godot --headless --path . -- --host --bot --test-seconds=5 &
@@ -48,3 +49,18 @@
 
 ## 수치
 - 모든 게임 수치는 `src/game/tuning.gd`에만 둔다
+- 보이는 것(색·스킬 순서·폰트·아이콘 그리기)은 `src/game/look.gd`
+
+## 에셋 · 빌드
+- 효과음: `python3 tools/gen_sfx.py` → `assets/sfx/*.wav` (코드로 합성, 수치 바꿔서 재생성)
+- 폰트: 갈무리(OFL) 11/9/11-Bold. 픽셀 폰트라 import 설정에서 안티앨리어싱 끔. 11·9 또는 정수배 크기로만
+- 빌드: `godot --headless --path . --export-release "Windows Desktop" build/windows/SpellArena.exe` / `"macOS" build/macos/SpellArena.zip`
+  (내보내기 템플릿 4.7.2는 ~/Library/Application Support/Godot/export_templates/4.7.2.stable 에 설치됨)
+- 배포: GitHub Release `v0.1.0-proto`에 zip 업로드 (`gh release upload ... --clobber`)
+
+## 구조 (주요 파일)
+- `src/game/sim.gd` 규칙 전부 (호스트 전용) · `game.gd` 네트워크·흐름 · `snapshot_buffer.gd` 보간
+- `src/game/view_3d/` 3D 도트 화면 (world_view_3d, wizard_model, arena_3d, fx_3d, world_overlay, 셰이더들)
+- `src/ui/` 메뉴·HUD·상점·터치 조작·게임 중 메뉴
+- `src/autoload/` Controls(키) · Net(연결) · Settings(전체화면·음량) · Sfx(효과음) · LanDiscovery(방 찾기)
+- `src/game/bot_brain.gd` 봇 AI (연습용 봇과 --bot 테스트가 공유)

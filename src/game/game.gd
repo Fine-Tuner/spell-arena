@@ -49,10 +49,10 @@ func _ready() -> void:
 	_hud.leave_requested.connect(_leave)
 	_hud.start_requested.connect(_on_start_requested)
 	_hud.add_bot_requested.connect(_add_bot)
+	_hud.remove_bot_requested.connect(_remove_bot)
 	_hud.buy_requested.connect(_on_buy_requested)
 	if Net.platform == Tuning.Platform.MOBILE:
 		_setup_touch()
-	_hud.remove_bot_requested.connect(_remove_bot)
 
 	if multiplayer.is_server():
 		_sim = Sim.new()
