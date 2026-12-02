@@ -1,0 +1,47 @@
+# Spell Arena (가제)
+
+줄어드는 용암 아레나에서 마법사들이 스킬로 서로를 밀쳐 떨어뜨리는 2~6인 실시간 온라인 대전.
+3D를 도트처럼 렌더링하는 그래픽, PC + 모바일 지원. 레포: https://github.com/Fine-Tuner/spell-arena (공개)
+
+## 가장 먼저 읽을 것 (SSOT)
+- **[docs/checklist.md](docs/checklist.md)** — 진행 상황, 현재 작업, 결정 필요/결정 로그. **작업 시작 전에 항상 확인**
+- **[docs/spec.md](docs/spec.md)** — 게임 규칙·조작·그래픽 스펙
+
+## 작업 방식
+1. checklist의 "현재 작업" 항목 하나를 구현한다
+2. 테스트 (아래 "테스트") — 통과해야 다음으로
+3. checklist에 체크 + 작업 로그 한 줄 + "현재 작업" 갱신. 스펙이 바뀌었으면 spec.md도 갱신
+4. 항목 단위로 커밋 & push (커밋 메시지는 한국어, `M1-3 넉백 물리` 처럼 항목 ID로 시작)
+- 유저는 프론트엔드 6년차, 게임 개발은 처음 → 보고할 때 "왜 이렇게 했는지"를 짧게 설명
+- 유저 결정이 필요한 건 멈추지 말고 기본값으로 진행한 뒤 checklist "결정 필요"에 적는다
+
+## 기술 결정
+| 항목 | 결정 |
+|---|---|
+| 엔진 | Godot 4.7, GDScript (타입 명시, 탭 들여쓰기) |
+| 해상도 | 640×360 기준, `canvas_items` + integer scale, Nearest 필터 |
+| 그래픽 | 3D를 640×360 SubViewport에 렌더링 → 도트처럼. 고정 직교 카메라, 툰 셰이딩, inverted hull 외곽선 |
+| 렌더러 | Compatibility (PC·모바일·웹 호환) |
+| 로직 좌표 | 시뮬레이션은 2D(x, y). 3D 화면에서는 (x, 0, y) |
+| 네트워크 | 호스트 권한. 입력 → 호스트 60Hz 시뮬 → 30Hz 스냅샷 → 클라이언트 보간 |
+| 전송 계층 | ENet (IP 직접). `src/autoload/net.gd`만 바꾸면 교체 가능 |
+
+## 네트워크 규칙
+- 판정은 호스트만 한다. 클라이언트는 입력을 보내고 그리기만 한다
+- 클라이언트는 게임 씬 로딩 후 `_client_ready` RPC → 호스트는 그 뒤에만 RPC 전송 (없는 노드로 RPC 오류 방지)
+- 입력은 "이벤트"가 아니라 "상태"로 보낸다 (우클릭 = `target_seq` 증가, 스킬 = `cast_seq` 증가) → 유실돼도 복구
+- RPC 채널: 0 = reliable(명단·이벤트), 1 = 입력, 2 = 스냅샷
+- 자기 캐릭터 예측(client-side prediction)은 아직 없음
+
+## 테스트
+- 로직 테스트: `godot --headless --path . -s tests/run_tests.gd`
+- 2인 네트워크 테스트 (스크립트 오류 + 동기화):
+  ```
+  godot --headless --path . -- --host --bot --test-seconds=5 &
+  godot --headless --path . -- --join=127.0.0.1 --bot --test-seconds=4
+  ```
+- 에디터에서 2명: 디버그 → 실행 인스턴스 사용자 지정 → 다중 인스턴스 2개 → 실행. 한쪽 "방 만들기", 다른 쪽 "참가"
+- 같은 와이파이의 다른 기기: 호스트 HUD의 "내 IP"로 참가 (방화벽 UDP 24680 허용)
+
+## 수치
+- 모든 게임 수치는 `src/game/tuning.gd`에만 둔다
