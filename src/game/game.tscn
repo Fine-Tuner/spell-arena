@@ -1,15 +1,11 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://src/game/game.gd" id="1_game"]
-[ext_resource type="Script" path="res://src/game/view_2d.gd" id="2_view"]
 [ext_resource type="Script" path="res://src/game/local_input.gd" id="3_input"]
 [ext_resource type="Script" path="res://src/ui/hud.gd" id="4_hud"]
 
 [node name="Game" type="Node"]
 script = ExtResource("1_game")
-
-[node name="View" type="Node2D" parent="."]
-script = ExtResource("2_view")
 
 [node name="LocalInput" type="Node" parent="."]
 script = ExtResource("3_input")

@@ -39,10 +39,10 @@ func _ready() -> void:
 
 	var header := HBoxContainer.new()
 	box.add_child(header)
-	var title := _make_label("상점", 10)
+	var title := _make_label("상점", 11)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
-	_gold = _make_label("", 10)
+	_gold = _make_label("", 11)
 	_gold.add_theme_color_override("font_color", Color("#ffd84d"))
 	header.add_child(_gold)
 
@@ -54,16 +54,16 @@ func _ready() -> void:
 
 		var text := VBoxContainer.new()
 		text.add_theme_constant_override("separation", 0)
-		text.custom_minimum_size.x = 150
+		text.custom_minimum_size.x = 170
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(text)
 		var key: String = Controls.SPELL_KEY_LABELS.get(spell, "")
-		text.add_child(_make_label("%s  [%s]" % [Tuning.SPELLS[spell]["name"], key], 8))
-		var desc := _make_label(Look.SPELL_DESCRIPTIONS.get(spell, ""), 6)
+		text.add_child(_make_label("%s  [%s]" % [Tuning.SPELLS[spell]["name"], key], 11))
+		var desc := _make_label(Look.SPELL_DESCRIPTIONS.get(spell, ""), 9)
 		desc.modulate = Color(1, 1, 1, 0.6)
 		text.add_child(desc)
 
-		var level := _make_label("", 7)
+		var level := _make_label("", 9)
 		level.custom_minimum_size.x = 34
 		level.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		row.add_child(level)
@@ -71,7 +71,8 @@ func _ready() -> void:
 		var button := Button.new()
 		button.focus_mode = Control.FOCUS_NONE
 		button.custom_minimum_size = Vector2(54, 0)
-		button.add_theme_font_size_override("font_size", 7)
+		button.add_theme_font_override("font", Look.FONT_SMALL)
+		button.add_theme_font_size_override("font_size", 9)
 		button.pressed.connect(func() -> void: buy_requested.emit(spell))
 		row.add_child(button)
 		_rows[spell] = {"level": level, "button": button}
@@ -97,6 +98,7 @@ func refresh(owned: Dictionary, gold: int) -> void:
 func _make_label(text: String, font_size: int) -> Label:
 	var l := Label.new()
 	l.text = text
+	l.add_theme_font_override("font", Look.font_for(font_size))
 	l.add_theme_font_size_override("font_size", font_size)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l

@@ -11,7 +11,7 @@ extends Node
 
 const MENU_SCENE := "res://src/ui/menu.tscn"
 
-@onready var _view: WorldView2D = $View
+var _view   ## 화면: WorldView3D (기본) 또는 WorldView2D (--view2d). 같은 함수들을 가진다
 @onready var _input: LocalInput = $LocalInput
 @onready var _hud: Hud = $HudLayer/Hud
 
@@ -38,6 +38,9 @@ var _last_frame := {}
 
 
 func _ready() -> void:
+	_view = WorldView2D.new() if DevArgs.has("view2d") else WorldView3D.new()
+	add_child(_view)
+	move_child(_view, 0)  # HUD보다 아래에 그려지게
 	_input.view = _view
 	_input.move_ordered.connect(_view.show_move_marker)
 	_input.start_requested.connect(_on_start_requested)

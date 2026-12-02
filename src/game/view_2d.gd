@@ -132,11 +132,11 @@ func _draw_player(id: int, p: Dictionary) -> void:
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), Look.hp_color(ratio))
 	# 이름
 	var info: Dictionary = _roster.get(id, {})
-	var font := ThemeDB.fallback_font
+	var font := Look.FONT_SMALL
 	var label: String = info.get("name", "?")
-	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, 8).x
+	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, 9).x
 	var name_pos := pos + Vector2(-width / 2.0 + 6.0, -r - 8.0)
-	draw_string(font, name_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1, 0.85))
+	draw_string(font, name_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.85))
 	Look.draw_platform_icon(self, info.get("pf", Tuning.Platform.PC), name_pos + Vector2(-7, -3))
 
 

@@ -14,9 +14,9 @@ signal add_bot_requested
 signal remove_bot_requested
 signal buy_requested(spell: int)
 
-const FONT_SMALL := 8
-const FONT_NORMAL := 10
-const FONT_BIG := 24
+const FONT_SMALL := 9
+const FONT_NORMAL := 11
+const FONT_BIG := 22
 const FEED_SECONDS := 4.0
 
 var _status: Label
@@ -90,6 +90,7 @@ func _ready() -> void:
 		var b := Button.new()
 		b.text = spec[0]
 		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_override("font", Look.FONT_SMALL)
 		b.add_theme_font_size_override("font_size", FONT_SMALL)
 		var sig: Signal = spec[1]
 		b.pressed.connect(func() -> void: sig.emit())
@@ -242,6 +243,7 @@ static func _name(roster: Dictionary, id: int) -> String:
 
 func _label(font_size: int) -> Label:
 	var l := Label.new()
+	l.add_theme_font_override("font", Look.font_for(font_size))
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	l.add_theme_constant_override("outline_size", 3)

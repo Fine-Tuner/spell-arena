@@ -24,7 +24,6 @@ func set_state(entry: Dictionary, owned: Dictionary) -> void:
 func _draw() -> void:
 	if _entry.is_empty():
 		return
-	var font := ThemeDB.fallback_font
 	var width := bar_width()
 
 	# 체력바
@@ -50,17 +49,18 @@ func _draw() -> void:
 				var full := Tuning.spell_cooldown(spell, int(_owned[spell]))
 				var k := clampf(cd / full, 0.0, 1.0)
 				draw_rect(Rect2(rect.position, Vector2(SLOT, SLOT * k)), Color(0, 0, 0, 0.65))
-				_text(font, str(ceili(cd)), rect.get_center() + Vector2(0, 3), 8, Color.WHITE)
+				_text(str(ceili(cd)), rect.get_center() + Vector2(0, 4), 11, Color.WHITE)
 			# 레벨 점
 			for lv in int(_owned[spell]):
 				draw_rect(Rect2(rect.position + Vector2(2 + lv * 3, 2), Vector2(2, 2)), Color("#ffd84d"))
 		else:
 			draw_rect(rect, Color(0, 0, 0, 0.5))
 		draw_rect(rect, Color(1, 1, 1, 0.25 if owned else 0.1), false, 1.0)
-		_text(font, Controls.SPELL_KEY_LABELS.get(spell, ""), rect.position + Vector2(SLOT / 2.0, SLOT + 7.0), 6, Color(1, 1, 1, 0.7 if owned else 0.3))
+		_text(Controls.SPELL_KEY_LABELS.get(spell, ""), rect.position + Vector2(SLOT / 2.0, SLOT + 9.0), 9, Color(1, 1, 1, 0.7 if owned else 0.3))
 
 
-func _text(font: Font, text: String, center: Vector2, size: int, color: Color) -> void:
+func _text(text: String, center: Vector2, size: int, color: Color) -> void:
+	var font := Look.font_for(size)
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	draw_string_outline(font, center - Vector2(w / 2.0, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 2, Color(0, 0, 0, 0.8))
 	draw_string(font, center - Vector2(w / 2.0, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)

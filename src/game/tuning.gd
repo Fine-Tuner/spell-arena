@@ -12,8 +12,10 @@ const SNAPSHOT_EVERY_TICKS := 2   ## 2틱마다 상태 전송 → 초당 30회
 const INTERP_DELAY_TICKS := 4     ## 클라이언트는 4틱(≈67ms) 과거를 그린다. 인터넷에서 뚝뚝 끊기면 늘린다
 
 # ── 월드 ──────────────────────────────────────────────
-const WORLD_SIZE := Vector2(640, 360)
-const ARENA_CENTER := Vector2(320, 180)
+# 월드는 아레나보다 넉넉하게: 밀려나도 바로 벽에 막히지 않고 용암 위를 미끄러진다.
+# (3D 카메라가 기울어 있어서 세로로도 넉넉해야 화면이 용암으로 채워진다)
+const WORLD_SIZE := Vector2(560, 420)
+const ARENA_CENTER := Vector2(280, 210)
 const SPAWN_RADIUS_RATIO := 0.6   ## 라운드 시작 위치: 아레나 반지름의 60% 원 위에 고르게
 
 # ── 아레나 · 용암 ─────────────────────────────────────

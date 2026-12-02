@@ -30,9 +30,21 @@ const SPELL_ORDER: Array[int] = [
 	Tuning.Spell.REFLECT, Tuning.Spell.BLINK,
 ]
 
+## 픽셀 폰트 (갈무리, SIL OFL). 설계 크기(11, 9)나 그 정수배로 써야 또렷하다
+const FONT := preload("res://assets/fonts/Galmuri11.ttf")
+const FONT_SMALL := preload("res://assets/fonts/Galmuri9.ttf")
+const FONT_BOLD := preload("res://assets/fonts/Galmuri11-Bold.ttf")
+
 const HP_HIGH := Color("#5ddf6a")
 const HP_MID := Color("#ffd84d")
 const HP_LOW := Color("#ff4d4d")
+
+
+## 글자 크기에 맞는 픽셀 폰트: 9 이하는 갈무리9, 22 이상은 굵게, 나머지는 갈무리11
+static func font_for(size: int) -> Font:
+	if size <= 9:
+		return FONT_SMALL
+	return FONT_BOLD if size >= 22 else FONT
 
 
 static func player_color(roster: Dictionary, id: int) -> Color:
