@@ -69,3 +69,20 @@ static func draw_spell_icon(ci: CanvasItem, spell: int, center: Vector2, size: f
 		Tuning.Spell.BLINK:
 			for i in 3:
 				ci.draw_circle(center + Vector2(-s * 0.5 + i * s * 0.5, s * 0.3 - i * s * 0.3), s * (0.12 + i * 0.08), Color(c, 0.4 + i * 0.3))
+
+
+## 플랫폼 아이콘 (PC = 모니터, 모바일 = 폰, 봇 = 로봇 머리). center 기준 약 8×8 픽셀
+static func draw_platform_icon(ci: CanvasItem, platform: int, center: Vector2, color: Color = Color(1, 1, 1, 0.85)) -> void:
+	var c := center.round()
+	match platform:
+		Tuning.Platform.MOBILE:
+			ci.draw_rect(Rect2(c + Vector2(-2, -4), Vector2(5, 8)), color, false, 1.0)
+			ci.draw_rect(Rect2(c + Vector2(0, 2), Vector2(1, 1)), color)
+		Tuning.Platform.BOT:
+			ci.draw_rect(Rect2(c + Vector2(-3, -2), Vector2(7, 6)), color, false, 1.0)
+			ci.draw_rect(Rect2(c + Vector2(-1, 0), Vector2(1, 1)), color)
+			ci.draw_rect(Rect2(c + Vector2(1, 0), Vector2(1, 1)), color)
+			ci.draw_rect(Rect2(c + Vector2(0, -4), Vector2(1, 2)), color)
+		_:
+			ci.draw_rect(Rect2(c + Vector2(-4, -3), Vector2(9, 6)), color, false, 1.0)
+			ci.draw_rect(Rect2(c + Vector2(-1, 3), Vector2(3, 1)), color)

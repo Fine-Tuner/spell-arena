@@ -115,7 +115,9 @@ func _draw_player(id: int, p: Dictionary) -> void:
 	var font := ThemeDB.fallback_font
 	var label: String = info.get("name", "?")
 	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, 8).x
-	draw_string(font, pos + Vector2(-width / 2.0, -r - 8.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1, 0.85))
+	var name_pos := pos + Vector2(-width / 2.0 + 6.0, -r - 8.0)
+	draw_string(font, name_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1, 0.85))
+	Look.draw_platform_icon(self, info.get("pf", Tuning.Platform.PC), name_pos + Vector2(-7, -3))
 
 
 func _draw_projectile(j: Dictionary) -> void:
