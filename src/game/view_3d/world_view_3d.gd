@@ -185,7 +185,15 @@ func play_event(ev: Dictionary) -> void:
 		"fizzle":
 			_fx.burst(to3d(ev["pos"], 0.55), Look.SPELL_COLORS.get(int(ev.get("spell", 0)), Color.WHITE), 6, 1.0, 0.3)
 		"death":
-			_fx.lava_death(to3d(ev["pos"]), Look.player_color(_roster, ev["id"]))
+			var in_lava: bool = ev.get("lava", true)
+			var victim: WizardModel = _models.get(ev["id"])
+			if victim:
+				victim.die(in_lava)
+			if in_lava:
+				_fx.lava_death(to3d(ev["pos"]), Look.player_color(_roster, ev["id"]))
+			else:
+				_fx.burst(to3d(ev["pos"], 0.6), Color("#d8d0e8"), 20, 2.5, 0.7, Vector3.UP, 90.0, 1.0, 1.4)
+				_fx.burst(to3d(ev["pos"], 0.6), Look.player_color(_roster, ev["id"]), 14, 3.5, 0.5)
 			shake(4.0 if ev["id"] == _me else 2.0)
 		"lightning":
 			var c: Color = Look.SPELL_COLORS[Tuning.Spell.LIGHTNING]
@@ -231,10 +239,11 @@ func _sync_players(players: Dictionary, roster: Dictionary, delta: float) -> voi
 			_players_root.add_child(model)
 			_models[id] = model
 		var flags := int(entry["fl"])
-		model.visible = (flags & PlayerState.FLAG_ALIVE) != 0
+		var alive := (flags & PlayerState.FLAG_ALIVE) != 0
+		model.visible = alive or model.dying > 0.0
 		model.position = to3d(entry["pos"])
 		model.update_state(entry, delta)
-		if not model.visible:
+		if not alive:
 			continue
 		# 밀려나는 중엔 발밑에서 먼지(용암 위면 불똥)가 계속 튄다
 		var in_lava := (flags & PlayerState.FLAG_LAVA) != 0

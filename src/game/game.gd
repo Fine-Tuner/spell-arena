@@ -305,7 +305,7 @@ func _fx_demo() -> void:
 	_view.play_event({"type": "lightning", "from": c + Vector2(-130, 50), "to": c + Vector2(-30, 70)})
 	_view.play_event({"type": "blink", "from": c + Vector2(50, 50), "to": c + Vector2(110, 20)})
 	_view.play_event({"type": "reflect", "pos": c + Vector2(90, -60)})
-	_view.play_event({"type": "death", "id": me, "pos": c + Vector2(185, 30)})
+	_view.play_event({"type": "death", "id": me, "pos": c + Vector2(185, 30), "lava": true})
 	_view.play_event({"type": "shrink", "radius": Tuning.ARENA_RADIUS - Tuning.SHRINK_STEP})
 
 

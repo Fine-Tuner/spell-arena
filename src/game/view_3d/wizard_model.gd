@@ -29,6 +29,11 @@ var _step_timer := 0.0
 
 ## 걸을 때 발밑 먼지를 낼 타이밍이면 true (View가 확인해서 먼지를 뿌린다)
 var wants_step_dust := false
+## 사망 연출 남은 시간 (0보다 크면 죽었어도 잠깐 보인다)
+var dying := 0.0
+
+const DEATH_TIME := 0.6
+var _dying_in_lava := true
 
 
 func _init(p_color: Color) -> void:
@@ -74,6 +79,20 @@ func update_state(entry: Dictionary, delta: float) -> void:
 		_set_flash()
 		return
 	_body.position.x = 0.0
+	# 사망 연출: 용암이면 가라앉고, 아니면 빙글 돌며 작아진다
+	if dying > 0.0:
+		dying = maxf(0.0, dying - delta)
+		var k := 1.0 - dying / DEATH_TIME
+		if _dying_in_lava:
+			_body.position.y = -k * 1.3
+			_body.rotation.z = k * 0.5
+			_lava_tint = 0.7
+		else:
+			_body.scale = Vector3.ONE * maxf(1.0 - k, 0.01)
+			_body.rotation.y += delta * 25.0
+		_set_flash()
+		return
+	_body.rotation.y = 0.0
 	var flags: int = entry.get("fl", 0)
 	var moving := (flags & PlayerState.FLAG_MOVING) != 0
 	var in_lava := (flags & PlayerState.FLAG_LAVA) != 0
@@ -140,6 +159,12 @@ func hit(dir: Vector3) -> void:
 	_squash = -0.15
 	_lean = dir.normalized()
 	_freeze = 0.07
+
+
+func die(in_lava: bool) -> void:
+	dying = DEATH_TIME
+	_dying_in_lava = in_lava
+	_flash = 0.8
 
 
 ## 지팡이 끝 구슬의 월드 위치 (시전 섬광 위치)
