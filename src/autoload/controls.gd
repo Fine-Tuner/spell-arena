@@ -6,22 +6,38 @@ extends Node
 ## physical_keycode를 쓰기 때문에 한/영 키보드 배열과 상관없이 같은 위치의 키로 동작한다.
 
 const KEYS := {
-	"move_up": KEY_W,
-	"move_down": KEY_S,
-	"move_left": KEY_A,
-	"move_right": KEY_D,
+	"move_up": [KEY_W, KEY_UP],
+	"move_down": [KEY_S, KEY_DOWN],
+	"move_left": [KEY_A, KEY_LEFT],
+	"move_right": [KEY_D, KEY_RIGHT],
+	"spell_fireball": [KEY_Q],
+	"spell_lightning": [KEY_E],
+	"spell_homing": [KEY_R],
+	"spell_reflect": [KEY_F],
+	"spell_blink": [KEY_SPACE],
+	"start_match": [KEY_ENTER, KEY_KP_ENTER],
 }
 
 const MOUSE_BUTTONS := {
 	"move_to": MOUSE_BUTTON_RIGHT,
 }
 
+## HUD에 표시할 키 이름
+const SPELL_KEY_LABELS := {
+	Tuning.Spell.FIREBALL: "Q",
+	Tuning.Spell.LIGHTNING: "E",
+	Tuning.Spell.HOMING: "R",
+	Tuning.Spell.REFLECT: "F",
+	Tuning.Spell.BLINK: "SPC",
+}
+
 
 func _enter_tree() -> void:
 	for action: String in KEYS:
-		var ev := InputEventKey.new()
-		ev.physical_keycode = KEYS[action]
-		_add(action, ev)
+		for keycode: int in KEYS[action]:
+			var ev := InputEventKey.new()
+			ev.physical_keycode = keycode as Key
+			_add(action, ev)
 	for action: String in MOUSE_BUTTONS:
 		var ev := InputEventMouseButton.new()
 		ev.button_index = MOUSE_BUTTONS[action]

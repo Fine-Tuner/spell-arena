@@ -9,9 +9,14 @@ signal connected       ## 클라이언트: 호스트 접속 성공
 signal connect_failed  ## 클라이언트: 접속 실패
 
 const DEFAULT_PORT := 24680
+const PROFILE_PATH := "user://profile.cfg"
 
 ## 메뉴로 돌아왔을 때 보여줄 메시지 (예: "호스트와 연결이 끊어졌어요.")
 var last_message := ""
+## 내 닉네임 (user://profile.cfg에 저장)
+var player_name := ""
+## 이 기기의 플랫폼 (Tuning.Platform). 다른 플레이어에게 PC/모바일로 표시된다
+var platform: int = Tuning.Platform.PC
 
 var _lan_addresses: PackedStringArray = []
 
@@ -19,6 +24,39 @@ var _lan_addresses: PackedStringArray = []
 func _ready() -> void:
 	multiplayer.connected_to_server.connect(func() -> void: connected.emit())
 	multiplayer.connection_failed.connect(_on_connection_failed)
+	platform = _detect_platform()
+	_load_profile()
+
+
+func set_player_name(raw: String) -> void:
+	player_name = clean_name(raw, randi())
+	var cfg := ConfigFile.new()
+	cfg.set_value("profile", "name", player_name)
+	cfg.save(PROFILE_PATH)
+
+
+## 닉네임 정리: 앞뒤 공백 제거, 길이 제한, 비어 있으면 "마법사123"
+static func clean_name(raw: String, id: int) -> String:
+	var n := raw.strip_edges().replace("\n", " ").substr(0, Tuning.NAME_MAX_LENGTH)
+	return n if n != "" else "마법사%d" % (absi(id) % 1000)
+
+
+func _load_profile() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(PROFILE_PATH) == OK:
+		player_name = cfg.get_value("profile", "name", "")
+	if DevArgs.value("name") != "":
+		player_name = DevArgs.value("name")
+	if player_name == "":
+		player_name = clean_name("", randi())
+
+
+func _detect_platform() -> int:
+	if DevArgs.has("mobile"):
+		return Tuning.Platform.MOBILE
+	if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"):
+		return Tuning.Platform.MOBILE
+	return Tuning.Platform.PC
 
 
 ## 방 만들기. 성공하면 이 컴퓨터가 서버(peer id = 1)가 된다.

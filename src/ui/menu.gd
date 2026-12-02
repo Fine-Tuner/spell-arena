@@ -1,8 +1,9 @@
 extends Control
-## 메인 메뉴: 방 만들기 / 참가.
+## 메인 메뉴: 닉네임 입력, 방 만들기 / 참가.
 
 const GAME_SCENE := "res://src/game/game.tscn"
 
+@onready var _name: LineEdit = %Name
 @onready var _address: LineEdit = %Address
 @onready var _host_button: Button = %HostButton
 @onready var _join_button: Button = %JoinButton
@@ -16,6 +17,7 @@ func _ready() -> void:
 	Net.connected.connect(_on_connected)
 	Net.connect_failed.connect(_on_connect_failed)
 
+	_name.text = Net.player_name
 	var ips := Net.lan_addresses()
 	_my_ip.text = "내 IP: %s" % (", ".join(ips) if not ips.is_empty() else "알 수 없음")
 	_status.text = Net.last_message
@@ -25,6 +27,7 @@ func _ready() -> void:
 
 
 func _host() -> void:
+	_save_name()
 	var err := Net.host()
 	if err != OK:
 		_status.text = "방 만들기 실패: %s" % error_string(err)
@@ -33,6 +36,7 @@ func _host() -> void:
 
 
 func _join() -> void:
+	_save_name()
 	var address := _address.text.strip_edges()
 	var err := Net.join(address)
 	if err != OK:
@@ -40,6 +44,11 @@ func _join() -> void:
 		return
 	_set_busy(true)
 	_status.text = "%s 에 접속하는 중..." % address
+
+
+func _save_name() -> void:
+	if not DevArgs.value("name"):
+		Net.set_player_name(_name.text)
 
 
 func _on_connected() -> void:

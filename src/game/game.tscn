@@ -1,27 +1,27 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://src/game/game.gd" id="1_game"]
-[ext_resource type="Script" path="res://src/game/arena.gd" id="2_arena"]
+[ext_resource type="Script" path="res://src/game/view_2d.gd" id="2_view"]
+[ext_resource type="Script" path="res://src/game/local_input.gd" id="3_input"]
+[ext_resource type="Script" path="res://src/ui/hud.gd" id="4_hud"]
 
-[node name="Game" type="Node2D"]
+[node name="Game" type="Node"]
 script = ExtResource("1_game")
 
-[node name="Arena" type="Node2D" parent="."]
-script = ExtResource("2_arena")
+[node name="View" type="Node2D" parent="."]
+script = ExtResource("2_view")
 
-[node name="Effects" type="Node2D" parent="."]
+[node name="LocalInput" type="Node" parent="."]
+script = ExtResource("3_input")
 
-[node name="Players" type="Node2D" parent="."]
-y_sort_enabled = true
+[node name="HudLayer" type="CanvasLayer" parent="."]
 
-[node name="Camera2D" type="Camera2D" parent="."]
-position = Vector2(320, 180)
-
-[node name="HUD" type="CanvasLayer" parent="."]
-
-[node name="Info" type="Label" parent="HUD"]
-offset_left = 4.0
-offset_top = 2.0
-offset_right = 400.0
-offset_bottom = 30.0
-theme_override_font_sizes/font_size = 10
+[node name="Hud" type="Control" parent="HudLayer"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("4_hud")
