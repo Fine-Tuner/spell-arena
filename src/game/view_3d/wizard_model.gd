@@ -24,6 +24,11 @@ var _flash := 0.0
 var _squash := 0.0             ## 시전·피격 때 찌그러졌다가 돌아오는 정도
 var _lean := Vector3.ZERO      ## 넉백 방향으로 젖혀지는 기울기 (월드 방향)
 var _was_casting := false
+var _freeze := 0.0             ## 히트스톱: 맞은 순간 잠깐 멈칫하며 떨린다
+var _step_timer := 0.0
+
+## 걸을 때 발밑 먼지를 낼 타이밍이면 true (View가 확인해서 먼지를 뿌린다)
+var wants_step_dust := false
 
 
 func _init(p_color: Color) -> void:
@@ -62,6 +67,13 @@ func _ready() -> void:
 
 ## 매 프레임: 스냅샷 항목(위치 제외)으로 자세를 정한다
 func update_state(entry: Dictionary, delta: float) -> void:
+	# 히트스톱: 멈춘 채 좌우로 떨기만 한다 (짧아서 조작감은 해치지 않고 타격감만 준다)
+	if _freeze > 0.0:
+		_freeze -= delta
+		_body.position.x = (randf() - 0.5) * 0.12
+		_set_flash()
+		return
+	_body.position.x = 0.0
 	var flags: int = entry.get("fl", 0)
 	var moving := (flags & PlayerState.FLAG_MOVING) != 0
 	var in_lava := (flags & PlayerState.FLAG_LAVA) != 0
@@ -74,6 +86,12 @@ func update_state(entry: Dictionary, delta: float) -> void:
 
 	# 걷기 출렁임 / 숨쉬기
 	_anim_t += delta * (11.0 if moving else 2.5)
+	wants_step_dust = false
+	if moving:
+		_step_timer -= delta
+		if _step_timer <= 0.0:
+			_step_timer = 0.28
+			wants_step_dust = true
 	var bob := absf(sin(_anim_t)) * 0.07 if moving else sin(_anim_t) * 0.012
 	_body.position.y = bob - (0.12 if in_lava else 0.0)
 
@@ -99,21 +117,34 @@ func update_state(entry: Dictionary, delta: float) -> void:
 
 	# 번쩍임 / 용암 위 붉은 깜빡임
 	_flash = maxf(0.0, _flash - delta * 6.0)
-	var lava_tint := (0.35 + 0.25 * sin(Time.get_ticks_msec() / 60.0)) if in_lava else 0.0
-	for m in _materials:
-		m.set_shader_parameter("flash", _flash)
-		m.set_shader_parameter("tint", Color(1.0, 0.25, 0.1, lava_tint))
+	_lava_tint = (0.35 + 0.25 * sin(Time.get_ticks_msec() / 60.0)) if in_lava else 0.0
+	_set_flash()
 
 	_shield.visible = (flags & PlayerState.FLAG_SHIELD) != 0
 	if _shield.visible:
 		_shield.scale = Vector3.ONE * (1.0 + sin(Time.get_ticks_msec() / 70.0) * 0.04)
 
 
-## 맞았다: 하얗게 번쩍 + 맞은 방향으로 젖혀짐 (dir = 월드 3D 방향)
+var _lava_tint := 0.0
+
+
+func _set_flash() -> void:
+	for m in _materials:
+		m.set_shader_parameter("flash", _flash)
+		m.set_shader_parameter("tint", Color(1.0, 0.25, 0.1, _lava_tint))
+
+
+## 맞았다: 하얗게 번쩍 + 잠깐 멈칫(히트스톱) + 맞은 방향으로 젖혀짐 (dir = 월드 3D 방향)
 func hit(dir: Vector3) -> void:
 	_flash = 1.0
 	_squash = -0.15
 	_lean = dir.normalized()
+	_freeze = 0.07
+
+
+## 지팡이 끝 구슬의 월드 위치 (시전 섬광 위치)
+func orb_position() -> Vector3:
+	return _orb.global_position
 
 
 func cast_pop() -> void:

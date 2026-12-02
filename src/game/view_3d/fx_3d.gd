@@ -4,6 +4,24 @@ extends Node3D
 ## 파티클은 작은 사각형(빌보드)이라 저해상도로 렌더링되면 그대로 "픽셀 가루"가 된다.
 
 const PARTICLE_SIZE := 0.14
+const BUBBLE_INTERVAL := 0.12
+const BUBBLE_INNER := 8.2      ## 용암 거품이 생기는 범위 (아레나 중심에서 m)
+const BUBBLE_OUTER := 14.0
+
+var arena_radius := 7.5        ## 거품이 발판 위에 생기지 않게
+var _bubble_timer := 0.0
+
+
+## 용암 거품: 발판 바깥 용암 위에서 가끔 톡톡 터진다 (화면에 생기를 준다)
+func _process(delta: float) -> void:
+	_bubble_timer -= delta
+	if _bubble_timer > 0.0:
+		return
+	_bubble_timer = BUBBLE_INTERVAL
+	var a := randf() * TAU
+	var r := randf_range(maxf(arena_radius + 0.8, BUBBLE_INNER * 0.7), BUBBLE_OUTER)
+	var pos := Vector3(cos(a) * r, Arena3D.LAVA_LEVEL + 0.05, sin(a) * r * 0.8)
+	burst(pos, Color("#ffcf5c"), 4, 1.4, 0.45, Vector3.UP, 25.0, -5.0, 0.8)
 
 
 ## 한 번 터지는 파티클. dir이 있으면 그 방향으로 퍼진다.

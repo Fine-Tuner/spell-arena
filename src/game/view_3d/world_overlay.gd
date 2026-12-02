@@ -94,6 +94,15 @@ func _draw_effect(e: Dictionary) -> void:
 			_ground_ring(e["pos"], lerpf(8.0, 2.0, k), Color(c, 1.0 - k), 1.0)
 		"ring":
 			_ground_ring(e["pos"], lerpf(e["size"] * 0.3, e["size"], k), Color(c, (1.0 - k) * c.a), 2.0)
+		"number":
+			# 피해량 숫자: 위로 떠오르며 사라진다
+			var p := view.project(e["pos"], 1.6 + k * 0.8).round()
+			var font := Look.FONT
+			var text: String = e["text"]
+			var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			var alpha := clampf(2.0 - k * 2.0, 0.0, 1.0)
+			draw_string_outline(font, p - Vector2(w / 2.0, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0, alpha))
+			draw_string(font, p - Vector2(w / 2.0, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(c, alpha))
 		"bolt":
 			var from := view.project(e["from"], 0.55)
 			var to := view.project(e["to"], 0.55)

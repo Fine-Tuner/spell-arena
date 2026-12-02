@@ -148,7 +148,9 @@ func render(frame: Dictionary, roster: Dictionary, me: int, delta: float) -> voi
 	_frame = frame
 	_roster = roster
 	_me = me
-	_arena.set_state(float(frame.get("ar", Tuning.ARENA_RADIUS)) * UNIT, frame.get("aw", false))
+	var radius_m := float(frame.get("ar", Tuning.ARENA_RADIUS)) * UNIT
+	_arena.set_state(radius_m, frame.get("aw", false))
+	_fx.arena_radius = radius_m
 	_sync_players(frame.get("p", {}), roster, delta)
 	_sync_projectiles(frame.get("j", {}))
 	_overlay.update_state(frame, roster, me, delta)
@@ -167,11 +169,18 @@ func play_event(ev: Dictionary) -> void:
 			_fx.burst(to3d(ev["pos"], 0.6), c, 16, 4.0, 0.4, dir3 + Vector3.UP * 0.5, 50.0)
 			_fx.burst(to3d(ev["pos"], 0.6), Color.WHITE, 6, 2.0, 0.2)
 			_overlay.add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.25, "color": Color.WHITE, "size": 14.0})
+			if int(_frame.get("ph", 0)) == Tuning.Phase.FIGHT:
+				_overlay.add_effect({"kind": "number", "pos": ev["pos"], "life": 0.7, "color": c.lightened(0.4), "text": str(roundi(ev.get("dmg", 0.0)))})
 			if ev["id"] == _me or ev.get("by", 0) == _me:
 				shake(2.0)
 		"clash":
 			_fx.burst(to3d(ev["pos"], 0.55), Color("#ffb347"), 20, 3.5, 0.45)
 			_overlay.add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.35, "color": Color("#ffb347"), "size": 18.0})
+		"cast":
+			var caster: WizardModel = _models.get(ev["id"])
+			if caster and caster.visible:
+				caster.cast_pop()
+				_fx.burst(caster.orb_position(), Look.SPELL_COLORS.get(int(ev["spell"]), Color.WHITE), 8, 1.8, 0.25)
 		"fizzle":
 			_fx.burst(to3d(ev["pos"], 0.55), Look.SPELL_COLORS.get(int(ev.get("spell", 0)), Color.WHITE), 6, 1.0, 0.3)
 		"death":
@@ -220,9 +229,19 @@ func _sync_players(players: Dictionary, roster: Dictionary, delta: float) -> voi
 			model.scale = Vector3.ONE * MODEL_SCALE
 			_players_root.add_child(model)
 			_models[id] = model
-		model.visible = (int(entry["fl"]) & PlayerState.FLAG_ALIVE) != 0
+		var flags := int(entry["fl"])
+		model.visible = (flags & PlayerState.FLAG_ALIVE) != 0
 		model.position = to3d(entry["pos"])
 		model.update_state(entry, delta)
+		if not model.visible:
+			continue
+		# 밀려나는 중엔 발밑에서 먼지(용암 위면 불똥)가 계속 튄다
+		var in_lava := (flags & PlayerState.FLAG_LAVA) != 0
+		var dust := Color("#ff9a3c") if in_lava else Color("#8a8098")
+		if (flags & PlayerState.FLAG_KNOCKED) != 0 and randf() < delta * 25.0:
+			_fx.burst(model.position + Vector3(0, 0.05, 0), dust, 3, 1.0, 0.35, Vector3.UP, 60.0, -3.0, 0.9)
+		elif model.wants_step_dust:
+			_fx.burst(model.position + Vector3(0, 0.05, 0), dust, 2, 0.6, 0.3, Vector3.UP, 70.0, -2.0, 0.7)
 	for id: int in _models.keys():
 		if not players.has(id):
 			_models[id].queue_free()
