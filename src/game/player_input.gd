@@ -13,17 +13,23 @@ var aim := Vector2.ZERO        ## 마우스가 가리키는 월드 좌표
 var cast_spell := 0            ## 마지막으로 누른 스킬 (Tuning.Spell)
 var cast_seq := 0              ## 스킬 키를 누를 때마다 1 증가
 var cast_aim := Vector2.ZERO   ## 스킬을 누른 순간의 조준 지점
+var seq := 0                   ## 입력 번호 (클라이언트가 매 틱 1 증가). 호스트가 "몇 번 입력까지 반영했는지" 알려줘서 예측 보정에 쓴다
 
 
 func to_array() -> Array:
-	return [move_dir, target, target_seq, aim, cast_spell, cast_seq, cast_aim]
+	return [move_dir, target, target_seq, aim, cast_spell, cast_seq, cast_aim, seq]
+
+
+func copy() -> PlayerInput:
+	return PlayerInput.from_array(to_array())
 
 
 static func from_array(data: Array) -> PlayerInput:
 	var input := PlayerInput.new()
-	var valid := data.size() == 7 \
+	var valid := data.size() == 8 \
 		and data[0] is Vector2 and data[1] is Vector2 and data[2] is int \
-		and data[3] is Vector2 and data[4] is int and data[5] is int and data[6] is Vector2
+		and data[3] is Vector2 and data[4] is int and data[5] is int and data[6] is Vector2 \
+		and data[7] is int
 	if not valid:
 		return input  # 이상한 패킷은 빈 입력으로 취급
 	# 클라이언트가 보낸 값은 믿지 않는다: 길이를 1로 제한해서 속도 조작을 막는다
@@ -34,4 +40,5 @@ static func from_array(data: Array) -> PlayerInput:
 	input.cast_spell = data[4]
 	input.cast_seq = data[5]
 	input.cast_aim = data[6]
+	input.seq = data[7]
 	return input

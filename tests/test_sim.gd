@@ -394,6 +394,68 @@ func test_upgrade_makes_spell_stronger() -> void:
 	t.check(Tuning.spell_cooldown(Tuning.Spell.FIREBALL, 3) < Tuning.spell_cooldown(Tuning.Spell.FIREBALL, 1), "강화하면 쿨다운 감소")
 
 
+# ─────────────────────────── 클라이언트 예측 ───────────────────────────
+
+## 지연 LAT틱인 가짜 네트워크로 호스트(Sim)와 클라이언트 예측(OwnPredictor)을 같이 돌린다.
+## script: func(tick) -> PlayerInput 변경, hit_tick에 넉백을 준다
+func _run_prediction(latency: int, ticks: int, steer: Callable, hit_tick: int = -1) -> Dictionary:
+	var sim := _sim(2)
+	sim.players[1].position = Tuning.ARENA_CENTER
+	sim.players[2].position = Tuning.ARENA_CENTER + Vector2(0, 100)
+	var pred := OwnPredictor.new()
+	pred.reconcile(sim.snapshot()["p"][1])
+	var local := PlayerInput.new()
+	var to_server: Array = []
+	var to_client: Array = []
+	var predicted := {}   # seq → 예측 위치
+	var server_at := {}   # seq → 호스트가 그 입력을 처음 반영한 직후 위치
+	var max_jump := 0.0
+	var last_render := pred.render_position(0.0)
+	for tick in ticks:
+		local.seq += 1
+		steer.call(tick, local)
+		pred.tick(local, true)
+		predicted[local.seq] = pred.render_position(0.0)
+		to_server.append([tick + latency, local.copy()])
+		var newest := -1
+		while not to_server.is_empty() and to_server[0][0] <= tick:
+			var inp: PlayerInput = to_server.pop_front()[1]
+			sim.set_input(1, inp)
+			newest = inp.seq
+		if tick == hit_tick:
+			sim._hit(sim.players[1], 2, Vector2.UP, 0.0, 180.0, Tuning.Spell.FIREBALL)
+		sim.step(DT)
+		if newest >= 0 and not server_at.has(newest):
+			server_at[newest] = sim.players[1].position
+		to_client.append([tick + latency, sim.snapshot()["p"][1].duplicate()])
+		while not to_client.is_empty() and to_client[0][0] <= tick:
+			pred.reconcile(to_client.pop_front()[1])
+		var render := pred.render_position(DT)
+		max_jump = maxf(max_jump, render.distance_to(last_render))
+		last_render = render
+	return {"sim": sim, "pred": pred, "predicted": predicted, "server_at": server_at, "max_jump": max_jump}
+
+
+func test_prediction_matches_server_when_walking() -> void:
+	var r := _run_prediction(4, 300, func(tick: int, inp: PlayerInput) -> void:
+		inp.move_dir = Vector2.RIGHT if tick < 60 else (Vector2.DOWN if tick < 120 else Vector2.ZERO))
+	var worst := 0.0
+	for seq: int in r["server_at"]:
+		if r["predicted"].has(seq):
+			worst = maxf(worst, (r["predicted"][seq] as Vector2).distance_to(r["server_at"][seq]))
+	t.check(worst < 0.5, "걷는 동안 예측 위치 = 호스트가 같은 입력을 반영한 위치 (최대 오차 %.2f)" % worst)
+	var final_gap: float = (r["pred"] as OwnPredictor).render_position(1.0).distance_to(r["sim"].players[1].position)
+	t.check(final_gap < 0.5, "멈춘 뒤 최종 위치 일치 (차이 %.2f)" % final_gap)
+
+
+func test_prediction_catches_up_with_knockback() -> void:
+	var r := _run_prediction(4, 300, func(_tick: int, inp: PlayerInput) -> void:
+		inp.move_dir = Vector2.ZERO, 50)
+	var final_gap: float = (r["pred"] as OwnPredictor).render_position(1.0).distance_to(r["sim"].players[1].position)
+	t.check(final_gap < 0.5, "넉백을 받아도 결국 호스트 위치로 (차이 %.2f)" % final_gap)
+	t.check(r["max_jump"] < 12.0, "보정할 때 화면이 크게 튀지 않음 (한 프레임 최대 %.1f픽셀)" % r["max_jump"])
+
+
 func test_snapshot_lerp_skips_warp() -> void:
 	var a := {"t": 1, "ph": 0, "p": {1: {"pos": Vector2(0, 0), "f": 0.0, "w": 1}}}
 	var b := {"t": 3, "ph": 0, "p": {1: {"pos": Vector2(100, 0), "f": 0.0, "w": 1}}}

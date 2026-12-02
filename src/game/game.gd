@@ -30,12 +30,16 @@ var _next_bot_id := -1
 # ── 클라이언트 전용 ──
 var _buffer := SnapshotBuffer.new()
 var _pending_events: Array[Dictionary] = []   ## 화면 시점이 따라잡으면 재생할 이벤트
+var _predictor: OwnPredictor = null if DevArgs.has("no-predict") else OwnPredictor.new()   ## 내 캐릭터 즉시 반응
+var _latest_phase: int = Tuning.Phase.WARMUP
 
 # ── 테스트용 ──
 var _bot_brain: BotBrain = BotBrain.new() if DevArgs.has("bot") else null
 var _autostart := DevArgs.has("autostart")   ## 2명이 모이면 바로 경기 시작
 var _log_events := DevArgs.has("log-events")   ## 주요 이벤트를 콘솔에 출력
 var _last_frame := {}
+var _self_trace := DevArgs.has("self-trace")
+var _walk_test := DevArgs.has("walk-test")
 
 
 func _ready() -> void:
@@ -79,9 +83,15 @@ func _physics_process(delta: float) -> void:
 	_input.sample()
 	if _bot_brain:
 		_bot_brain.think(_last_frame, multiplayer.get_unique_id(), _roster, _input.state, delta)
+	if _walk_test:  # --walk-test: 좌우로 2초씩 왕복 (예측·떨림 확인용)
+		_input.state.move_dir = Vector2.RIGHT if fmod(Time.get_ticks_msec() / 2000.0, 2.0) < 1.0 else Vector2.LEFT
 	if multiplayer.is_server():
 		_host_tick(delta)
 	else:
+		_input.state.seq += 1
+		if _predictor:
+			var acting := _latest_phase == Tuning.Phase.WARMUP or _latest_phase == Tuning.Phase.FIGHT
+			_predictor.tick(_input.state, acting)
 		_submit_input.rpc_id(1, _input.state.to_array())
 
 
@@ -91,6 +101,8 @@ func _process(delta: float) -> void:
 		return
 	_last_frame = frame
 	var me := multiplayer.get_unique_id()
+	if _self_trace and frame.get("p", {}).has(me):  # --self-trace: 내 캐릭터 화면 위치를 매 프레임 기록 (떨림 확인용)
+		print("[SELF] %.4f %s" % [delta, frame["p"][me]["pos"]])
 	_input.observe(frame, me)
 	_view.render(frame, _roster, me, delta)
 	_hud.render(frame, _roster, me, multiplayer.is_server(), _status_line())
@@ -222,6 +234,11 @@ func _submit_input(data: Array) -> void:
 @rpc("authority", "call_remote", "unreliable_ordered", 2)
 func _receive_snapshot(snap: Dictionary) -> void:
 	_buffer.push(snap)
+	_latest_phase = snap.get("ph", Tuning.Phase.WARMUP)
+	if _predictor:
+		var mine: Dictionary = snap.get("p", {}).get(multiplayer.get_unique_id(), {})
+		if not mine.is_empty():
+			_predictor.reconcile(mine)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -245,7 +262,30 @@ func _current_frame(delta: float) -> Dictionary:
 	# 이벤트는 화면 시점이 그 틱에 도달했을 때 재생 → 연출이 위치와 맞아떨어진다
 	while not _pending_events.is_empty() and float(_pending_events[0]["t"]) <= _buffer.render_tick:
 		_play_event(_pending_events.pop_front())
-	return _buffer.sample()
+	var frame := _buffer.sample()
+	if _predictor and _predictor.active:
+		frame = _with_predicted_self(frame, delta)
+	return frame
+
+
+## 보간된 화면 상태에서 "내 캐릭터"만 예측 위치로 바꿔 끼운다 (원본 스냅샷은 건드리지 않게 복사)
+func _with_predicted_self(frame: Dictionary, delta: float) -> Dictionary:
+	var me := multiplayer.get_unique_id()
+	var players: Dictionary = frame.get("p", {})
+	if not players.has(me):
+		return frame
+	var out := frame.duplicate()
+	var ps := players.duplicate()
+	var entry: Dictionary = (ps[me] as Dictionary).duplicate()
+	entry["pos"] = _predictor.render_position(delta)
+	if _predictor.is_moving():
+		entry["f"] = _predictor.facing()
+		entry["fl"] = int(entry["fl"]) | PlayerState.FLAG_MOVING
+	else:
+		entry["fl"] = int(entry["fl"]) & ~PlayerState.FLAG_MOVING
+	ps[me] = entry
+	out["p"] = ps
+	return out
 
 
 func _play_event(ev: Dictionary) -> void:

@@ -448,6 +448,7 @@ func snapshot() -> Dictionary:
 		ps[id] = {
 			"pos": p.position, "f": p.facing, "fl": p.flags(), "w": p.warp,
 			"hp": p.hp, "cd": p.cooldown_list(), "ct": p.cast_time,
+			"is": p.input.seq, "kv": p.knock_velocity,   # 클라이언트 예측 보정용
 		}
 	var js := {}
 	for proj in projectiles:

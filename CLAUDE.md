@@ -31,7 +31,7 @@
 - 클라이언트는 게임 씬 로딩 후 `_client_ready` RPC → 호스트는 그 뒤에만 RPC 전송 (없는 노드로 RPC 오류 방지)
 - 입력은 "이벤트"가 아니라 "상태"로 보낸다 (우클릭 = `target_seq` 증가, 스킬 = `cast_seq` 증가) → 유실돼도 복구
 - RPC 채널: 0 = reliable(명단·이벤트), 1 = 입력, 2 = 스냅샷
-- 자기 캐릭터 예측(client-side prediction)은 아직 없음
+- 클라이언트는 자기 캐릭터 이동만 예측한다 (`own_predictor.gd`): 입력 seq ↔ 스냅샷 is/kv로 되감기+재적용. 이동 규칙을 바꾸면 PlayerState.step_movement 하나만 고치면 양쪽에 같이 적용된다
 
 ## 테스트
 - 로직 테스트: `godot --headless --path . -s tests/run_tests.gd` (새 class_name 파일을 만들었으면 먼저 `godot --headless --path . --import`)
