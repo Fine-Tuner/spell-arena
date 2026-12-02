@@ -200,6 +200,7 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 		if n != _last_countdown and n > 0:
 			_last_countdown = n
 			announce(str(n))
+			Sfx.play("beep", -3.0)
 	else:
 		_last_countdown = -1
 

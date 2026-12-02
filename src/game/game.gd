@@ -252,6 +252,7 @@ func _play_event(ev: Dictionary) -> void:
 		print("[EVENT t=%d] %s" % [ev["t"], info])
 	_view.play_event(ev)
 	_hud.on_event(ev, _roster, multiplayer.get_unique_id())
+	Sfx.on_event(ev, multiplayer.get_unique_id())
 
 
 func _status_line() -> String:
