@@ -40,12 +40,35 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 	_status.text = status
 	var phase: int = frame.get("ph", Tuning.Phase.WARMUP)
 	_start_button.visible = is_host and phase == Tuning.Phase.WARMUP
-	match phase:
-		Tuning.Phase.WARMUP:
-			_phase.text = "대기실 — 호스트가 시작하면 경기가 시작돼요" if not is_host else "대기실"
-		_:
-			_phase.text = ""
+	_start_button.disabled = roster.size() < Tuning.MIN_PLAYERS_TO_START
+	_phase.text = _phase_text(frame, roster, is_host)
 	_board.text = _board_text(roster, me)
+
+
+func _phase_text(frame: Dictionary, roster: Dictionary, is_host: bool) -> String:
+	var round_no: int = frame.get("rd", 0)
+	var left := ceili(float(frame.get("pt", 0.0)))
+	match int(frame.get("ph", 0)):
+		Tuning.Phase.WARMUP:
+			if roster.size() < Tuning.MIN_PLAYERS_TO_START:
+				return "대기실 · 상대를 기다리는 중 (스킬 연습 가능)"
+			return "대기실 · Enter로 경기 시작" if is_host else "대기실 · 호스트가 시작하길 기다리는 중"
+		Tuning.Phase.COUNTDOWN:
+			return "라운드 %d · %d" % [round_no, left]
+		Tuning.Phase.FIGHT:
+			return "라운드 %d · 아레나 축소까지 %d초" % [round_no, ceili(float(frame.get("st", 0.0)))]
+		Tuning.Phase.ROUND_END:
+			var winner: int = frame.get("rw", 0)
+			return "라운드 %d 승리: %s" % [round_no, _name(roster, winner)] if winner != 0 else "라운드 %d 무승부" % round_no
+		Tuning.Phase.SHOP:
+			return "상점 · 다음 라운드까지 %d초" % left
+		Tuning.Phase.MATCH_END:
+			return "★ %s 경기 승리! ★" % _name(roster, frame.get("mw", 0))
+	return ""
+
+
+static func _name(roster: Dictionary, id: int) -> String:
+	return str(roster.get(id, {}).get("name", "?"))
 
 
 func on_event(_ev: Dictionary, _roster: Dictionary, _me: int) -> void:
@@ -57,7 +80,7 @@ func _board_text(roster: Dictionary, me: int) -> String:
 	for id: int in roster:
 		var info: Dictionary = roster[id]
 		var mark := "▶ " if id == me else ""
-		lines.append("%s%s [%s]" % [mark, info.get("name", "?"), platform_label(info.get("pf", 0))])
+		lines.append("%s%s [%s]  %d승 %dG" % [mark, info.get("name", "?"), platform_label(info.get("pf", 0)), info.get("sc", 0), info.get("g", 0)])
 	return "\n".join(lines)
 
 

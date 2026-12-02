@@ -30,6 +30,7 @@ var _pending_events: Array[Dictionary] = []   ## 화면 시점이 따라잡으�
 
 # ── 테스트용 ──
 var _bot_brain: BotBrain = BotBrain.new() if DevArgs.has("bot") else null
+var _autostart := DevArgs.has("autostart")   ## 2명이 모이면 바로 경기 시작
 var _last_frame := {}
 
 
@@ -76,6 +77,8 @@ func _process(delta: float) -> void:
 
 func _host_tick(delta: float) -> void:
 	_sim.set_input(multiplayer.get_unique_id(), _input.state)
+	if _autostart and _sim.phase == Tuning.Phase.WARMUP:
+		_sim.start_match()
 	_sim.step(delta)
 	_prev_frame = _curr_frame
 	_curr_frame = _sim.snapshot()
@@ -105,7 +108,8 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 func _on_start_requested() -> void:
-	pass  # M1-7 라운드 흐름에서 구현
+	if multiplayer.is_server():
+		_sim.start_match()
 
 
 # ─────────────────────────── RPC ───────────────────────────

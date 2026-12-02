@@ -24,6 +24,9 @@ var shield_time := 0.0         ## 반사막 남은 시간
 var cast_time := 0.0           ## 시전 동작 남은 시간
 var last_hitter := 0           ## 마지막으로 나를 맞힌 플레이어 (처치 크레딧)
 var warp := 0                  ## 순간이동·리스폰할 때마다 1 증가 → 클라이언트가 보간하지 않고 바로 옮김
+var death_order := -1          ## 이번 라운드에서 몇 번째로 죽었나 (0부터). 살아 있으면 -1
+var score := 0                 ## 이긴 라운드 수
+var gold := Tuning.GOLD_START
 var spells := {}               ## {Tuning.Spell: 레벨}
 var cooldowns := {}            ## {Tuning.Spell: 남은 초}
 var input := PlayerInput.new()
@@ -47,6 +50,13 @@ func reset_spells() -> void:
 	cooldowns.clear()
 
 
+## 대기실에서는 모든 스킬을 연습할 수 있다
+func give_all_spells() -> void:
+	for s: int in Tuning.Spell.values():
+		spells[s] = 1
+	cooldowns.clear()
+
+
 func respawn(at: Vector2) -> void:
 	position = at
 	knock_velocity = Vector2.ZERO
@@ -56,6 +66,7 @@ func respawn(at: Vector2) -> void:
 	shield_time = 0.0
 	cast_time = 0.0
 	last_hitter = 0
+	death_order = -1
 	cooldowns.clear()
 	facing = (Tuning.ARENA_CENTER - at).angle()
 	warp += 1

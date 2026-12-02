@@ -162,9 +162,132 @@ func test_cooldown_blocks_recast() -> void:
 
 func test_unowned_spell_cannot_cast() -> void:
 	var sim := _duel()
+	_player(sim, 1).reset_spells()  # 경기 시작 상태: 화염구·점멸만
 	_cast(sim, 1, Tuning.Spell.HOMING, _player(sim, 2).position)
 	_run(sim, 0.5)
 	t.check(sim.projectiles.is_empty(), "갖고 있지 않은 스킬은 못 씀")
+
+
+# ─────────────────────────── 용암 · 사망 · 축소 ───────────────────────────
+
+func test_lava_damage_only_in_fight() -> void:
+	var sim := _sim(2)
+	var p := _player(sim, 1)
+	p.position = Tuning.ARENA_CENTER + Vector2(Tuning.ARENA_RADIUS + 20.0, 0)
+	_run(sim, 1.0)
+	t.check(p.in_lava, "발판 밖이면 용암 위")
+	t.check(p.hp == Tuning.PLAYER_MAX_HP, "대기실 용암은 데미지 없음")
+	sim.phase = Tuning.Phase.FIGHT
+	_run(sim, 1.0)
+	t.check(absf(p.hp - (Tuning.PLAYER_MAX_HP - Tuning.LAVA_DPS)) < 0.5, "전투 중 용암은 초당 LAVA_DPS (체력 %.1f)" % p.hp)
+
+
+func test_death_gives_kill_credit() -> void:
+	var sim := _sim(3)
+	sim.phase = Tuning.Phase.FIGHT
+	var victim := _player(sim, 2)
+	victim.last_hitter = 1
+	victim.hp = 1.0
+	victim.position = Tuning.ARENA_CENTER + Vector2(Tuning.ARENA_RADIUS + 20.0, 0)
+	_run(sim, 0.5)
+	t.check(not victim.alive, "체력 0이면 사망")
+	t.check(victim.death_order == 0, "첫 번째 사망자")
+	t.check(_player(sim, 1).gold == Tuning.GOLD_KILL, "마지막으로 맞힌 사람이 처치 골드 (%d)" % _player(sim, 1).gold)
+	t.check(sim.phase == Tuning.Phase.FIGHT, "3명 중 1명 죽으면 라운드 계속")
+
+
+func test_arena_shrinks_with_warning() -> void:
+	var sim := _sim(2)
+	sim.phase = Tuning.Phase.FIGHT
+	# 가장자리에 있으면 용암에 빠져 라운드가 끝나버리니 가운데에 세워둔다
+	_player(sim, 1).position = Tuning.ARENA_CENTER - Vector2(10, 0)
+	_player(sim, 2).position = Tuning.ARENA_CENTER + Vector2(10, 0)
+	_run(sim, Tuning.SHRINK_INTERVAL - Tuning.SHRINK_WARNING + 0.1)
+	t.check(sim.arena_warning(), "축소 직전에는 경고")
+	_run(sim, Tuning.SHRINK_WARNING + 2.0)
+	t.check(is_equal_approx(sim.arena_radius, Tuning.ARENA_RADIUS - Tuning.SHRINK_STEP), "한 번 축소 (반지름 %.1f)" % sim.arena_radius)
+	_run(sim, Tuning.SHRINK_INTERVAL * 20.0)
+	t.check(is_equal_approx(sim.arena_radius, Tuning.ARENA_MIN_RADIUS), "최소 반지름 아래로는 안 줄어듦")
+	t.check(not sim.arena_warning(), "최소 반지름이면 경고 없음")
+
+
+# ─────────────────────────── 라운드 흐름 ───────────────────────────
+
+## 전투 중인 Sim에서 id를 용암에 빠뜨려 죽인다
+func _kill(sim: Sim, id: int, by: int) -> void:
+	var p := _player(sim, id)
+	p.last_hitter = by
+	p.hp = 0.5
+	p.position = Tuning.ARENA_CENTER + Vector2(Tuning.ARENA_RADIUS + 30.0, 0)
+	_run(sim, 0.2)
+
+
+func test_start_needs_two_players() -> void:
+	var sim := _sim(1)
+	t.check(not sim.start_match(), "1명이면 시작 불가")
+	sim.add_player(2, "P2", Tuning.Platform.PC)
+	t.check(sim.start_match(), "2명이면 시작")
+	t.check(sim.phase == Tuning.Phase.COUNTDOWN and sim.round_number == 1, "카운트다운, 1라운드")
+	t.check(_player(sim, 1).spells.size() == Tuning.STARTING_SPELLS.size(), "경기 시작 시 기본 스킬만")
+
+
+func test_countdown_freezes_players() -> void:
+	var sim := _sim(2)
+	sim.start_match()
+	var p := _player(sim, 1)
+	var start := p.position
+	_input(sim, 1).move_dir = Vector2.RIGHT
+	_run(sim, Tuning.COUNTDOWN_TIME - 0.2)
+	t.check(p.position == start, "카운트다운 중에는 못 움직임")
+	_run(sim, 0.5)
+	t.check(sim.phase == Tuning.Phase.FIGHT, "카운트다운 후 전투")
+	t.check(p.position.x > start.x, "전투가 시작되면 움직임")
+
+
+func test_full_round_and_match_flow() -> void:
+	var sim := _sim(2)
+	sim.start_match()
+	for round_index in Tuning.WIN_ROUNDS:
+		_run(sim, Tuning.COUNTDOWN_TIME + 0.1)
+		t.check(sim.phase == Tuning.Phase.FIGHT, "%d라운드 전투" % (round_index + 1))
+		_kill(sim, 2, 1)
+		t.check(sim.phase == Tuning.Phase.ROUND_END and sim.round_winner == 1, "마지막 생존자가 라운드 승리")
+		t.check(_player(sim, 1).score == round_index + 1, "점수 +1")
+		_run(sim, Tuning.ROUND_END_TIME + 0.1)
+		if round_index < Tuning.WIN_ROUNDS - 1:
+			t.check(sim.phase == Tuning.Phase.SHOP, "라운드 사이에는 상점")
+			_run(sim, Tuning.SHOP_TIME + 0.1)
+			t.check(sim.phase == Tuning.Phase.COUNTDOWN and sim.round_number == round_index + 2, "다음 라운드")
+			t.check(_player(sim, 2).alive and _player(sim, 2).hp == Tuning.PLAYER_MAX_HP, "새 라운드엔 부활")
+	t.check(sim.phase == Tuning.Phase.MATCH_END and sim.match_winner == 1, "%d승이면 경기 종료" % Tuning.WIN_ROUNDS)
+	var gold_round1 := Tuning.GOLD_ROUND + Tuning.GOLD_PER_PLACE + Tuning.GOLD_KILL
+	t.check(_player(sim, 1).gold == gold_round1 * Tuning.WIN_ROUNDS, "승자 골드 (%d)" % _player(sim, 1).gold)
+	t.check(_player(sim, 2).gold == Tuning.GOLD_ROUND * Tuning.WIN_ROUNDS, "패자 골드 (%d)" % _player(sim, 2).gold)
+	_run(sim, Tuning.MATCH_END_TIME + 0.1)
+	t.check(sim.phase == Tuning.Phase.WARMUP, "경기가 끝나면 대기실로")
+
+
+func test_draw_when_everyone_dies() -> void:
+	var sim := _sim(2)
+	sim.phase = Tuning.Phase.FIGHT
+	for id in [1, 2]:
+		_player(sim, id).hp = 0.0
+	sim.step(DT)
+	t.check(sim.phase == Tuning.Phase.ROUND_END and sim.round_winner == 0, "동시에 모두 죽으면 무승부")
+
+
+func test_leaving_mid_match_returns_to_warmup() -> void:
+	var sim := _sim(2)
+	sim.start_match()
+	sim.remove_player(2)
+	t.check(sim.phase == Tuning.Phase.WARMUP, "혼자 남으면 대기실로")
+
+
+func test_join_mid_match_spectates() -> void:
+	var sim := _sim(2)
+	sim.start_match()
+	var late := sim.add_player(3, "Late", Tuning.Platform.PC)
+	t.check(not late.alive, "경기 중 들어오면 다음 라운드까지 관전")
 
 
 func test_snapshot_lerp_skips_warp() -> void:

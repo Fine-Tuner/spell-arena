@@ -16,6 +16,29 @@ const WORLD_SIZE := Vector2(640, 360)
 const ARENA_CENTER := Vector2(320, 180)
 const SPAWN_RADIUS_RATIO := 0.6   ## 라운드 시작 위치: 아레나 반지름의 60% 원 위에 고르게
 
+# ── 아레나 · 용암 ─────────────────────────────────────
+const ARENA_RADIUS := 150.0
+const ARENA_MIN_RADIUS := 55.0
+const SHRINK_INTERVAL := 12.0     ## 몇 초마다 줄어드나
+const SHRINK_STEP := 16.0         ## 한 번에 줄어드는 반지름
+const SHRINK_WARNING := 2.0       ## 줄어들기 몇 초 전부터 가장자리 경고
+const SHRINK_SPEED := 24.0        ## 줄어드는 애니메이션 속도 (반지름/초)
+const LAVA_DPS := 12.0            ## 용암 위 초당 데미지
+
+# ── 라운드 ────────────────────────────────────────────
+const COUNTDOWN_TIME := 3.0
+const ROUND_END_TIME := 3.0
+const SHOP_TIME := 15.0
+const MATCH_END_TIME := 6.0
+const WIN_ROUNDS := 3             ## 먼저 이만큼 라운드를 이기면 경기 승리
+const MIN_PLAYERS_TO_START := 2
+
+# ── 골드 ──────────────────────────────────────────────
+const GOLD_START := 0
+const GOLD_ROUND := 10            ## 라운드 참가 보상
+const GOLD_KILL := 6              ## 처치 (마지막으로 맞힌 사람)
+const GOLD_PER_PLACE := 3         ## 생존 순위 보너스: 나보다 먼저 죽은 사람 1명당
+
 # ── 플레이어 ──────────────────────────────────────────
 const PLAYER_MAX_HP := 100.0
 const PLAYER_SPEED := 90.0        ## 픽셀/초

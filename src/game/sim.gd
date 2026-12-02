@@ -4,15 +4,29 @@ extends RefCounted
 ## 네트워크·그림과 분리된 순수 로직이라 tests/에서 직접 돌려 검증할 수 있다.
 ##
 ## 호스트는 매 틱: set_input() → step() → snapshot()/take_events()를 클라이언트에 보낸다.
+##
+## 경기 흐름:
+##   WARMUP ─start_match()─▶ COUNTDOWN → FIGHT → ROUND_END ─┬─▶ SHOP → COUNTDOWN ...
+##                                                           └─(누가 WIN_ROUNDS 달성)▶ MATCH_END → WARMUP
+
+const Phase := Tuning.Phase
 
 var tick := 0
-var phase: int = Tuning.Phase.WARMUP
+var phase: int = Phase.WARMUP
+var phase_time := 0.0          ## 현재 단계 남은 시간 (WARMUP/FIGHT는 0)
+var round_number := 0
+var arena_radius := Tuning.ARENA_RADIUS
+var arena_target := Tuning.ARENA_RADIUS   ## 줄어드는 중이면 목표 반지름
+var shrink_timer := Tuning.SHRINK_INTERVAL
+var round_winner := 0          ## 지난 라운드 승자 (0 = 무승부)
+var match_winner := 0
 var players: Dictionary[int, PlayerState] = {}
 var projectiles: Array[Projectile] = []
-var roster_dirty := true       ## 명단(이름·점수 등)이 바뀌었음 → 호스트가 다시 보낸다
+var roster_dirty := true       ## 명단(이름·점수·골드 등)이 바뀌었음 → 호스트가 다시 보낸다
 
 var _events: Array[Dictionary] = []
 var _next_projectile_id := 1
+var _deaths := 0               ## 이번 라운드 사망자 수
 
 
 # ─────────────────────────── 플레이어 관리 ───────────────────────────
@@ -21,13 +35,21 @@ func add_player(id: int, player_name: String, platform: int) -> PlayerState:
 	var p := PlayerState.new(id, _free_slot(), player_name, platform)
 	players[id] = p
 	p.respawn(_spawn_point(p.slot, Tuning.MAX_PLAYERS))
+	if phase == Phase.WARMUP:
+		p.give_all_spells()
+	else:
+		p.alive = false  # 진행 중인 경기에는 다음 라운드부터 참가
 	roster_dirty = true
 	return p
 
 
 func remove_player(id: int) -> void:
-	if players.erase(id):
-		roster_dirty = true
+	if not players.erase(id):
+		return
+	roster_dirty = true
+	if phase != Phase.WARMUP and players.size() < Tuning.MIN_PLAYERS_TO_START:
+		_emit("match_abort")
+		_return_to_warmup()
 
 
 func set_input(id: int, input: PlayerInput) -> void:
@@ -36,20 +58,42 @@ func set_input(id: int, input: PlayerInput) -> void:
 		p.input = input
 
 
+## 경기 시작 (대기실에서 2명 이상일 때만)
+func start_match() -> bool:
+	if phase != Phase.WARMUP or players.size() < Tuning.MIN_PLAYERS_TO_START:
+		return false
+	for p: PlayerState in players.values():
+		p.score = 0
+		p.gold = Tuning.GOLD_START
+		p.reset_spells()
+	round_number = 0
+	match_winner = 0
+	roster_dirty = true
+	_emit("match_start")
+	_begin_round()
+	return true
+
+
 ## 데미지가 들어가는 단계인가 (대기실에서는 넉백만 있고 데미지는 없다)
 func damage_enabled() -> bool:
-	return phase == Tuning.Phase.FIGHT
+	return phase == Phase.FIGHT
 
 
 ## 움직이고 스킬을 쓸 수 있는 단계인가
 func can_act() -> bool:
-	return phase == Tuning.Phase.WARMUP or phase == Tuning.Phase.FIGHT
+	return phase == Phase.WARMUP or phase == Phase.FIGHT
+
+
+## 곧 아레나가 줄어든다 (가장자리 경고 표시용)
+func arena_warning() -> bool:
+	return phase == Phase.FIGHT and shrink_timer <= Tuning.SHRINK_WARNING and arena_target > Tuning.ARENA_MIN_RADIUS
 
 
 # ─────────────────────────── 틱 ───────────────────────────
 
 func step(dt: float) -> void:
 	tick += 1
+	_update_phase(dt)
 	var acting := can_act()
 	for p: PlayerState in players.values():
 		p.tick_timers(dt)
@@ -61,6 +105,63 @@ func step(dt: float) -> void:
 		p.step_movement(dt, acting)
 	_separate_players()
 	_update_projectiles(dt)
+	_update_arena(dt)
+	_update_lava(dt)
+	_check_deaths()
+	_check_round_end()
+
+
+func _update_phase(dt: float) -> void:
+	phase_time = maxf(0.0, phase_time - dt)
+	if phase_time > 0.0:
+		return
+	match phase:
+		Phase.COUNTDOWN:
+			_set_phase(Phase.FIGHT, 0.0)
+			_emit("fight")
+		Phase.ROUND_END:
+			if match_winner != 0:
+				_set_phase(Phase.MATCH_END, Tuning.MATCH_END_TIME)
+				_emit("match_end", {"winner": match_winner})
+			else:
+				_set_phase(Phase.SHOP, Tuning.SHOP_TIME)
+		Phase.SHOP:
+			_begin_round()
+		Phase.MATCH_END:
+			_return_to_warmup()
+
+
+func _set_phase(new_phase: int, duration: float) -> void:
+	phase = new_phase
+	phase_time = duration
+
+
+func _begin_round() -> void:
+	round_number += 1
+	round_winner = 0
+	_deaths = 0
+	_reset_arena()
+	var list := _players_by_slot()
+	for i in list.size():
+		list[i].respawn(_spawn_point(i, list.size()))
+	_set_phase(Phase.COUNTDOWN, Tuning.COUNTDOWN_TIME)
+	_emit("round_start", {"round": round_number})
+
+
+func _return_to_warmup() -> void:
+	_set_phase(Phase.WARMUP, 0.0)
+	_reset_arena()
+	for p: PlayerState in players.values():
+		p.respawn(_spawn_point(p.slot, Tuning.MAX_PLAYERS))
+		p.give_all_spells()
+	roster_dirty = true
+
+
+func _reset_arena() -> void:
+	arena_radius = Tuning.ARENA_RADIUS
+	arena_target = Tuning.ARENA_RADIUS
+	shrink_timer = Tuning.SHRINK_INTERVAL
+	projectiles.clear()
 
 
 ## 플레이어끼리 겹치지 않게 살짝 밀어낸다
@@ -81,6 +182,69 @@ func _separate_players() -> void:
 				var push := d / dist * (min_dist - dist) * 0.5
 				a.position -= push
 				b.position += push
+
+
+# ─────────────────────────── 아레나 · 용암 · 사망 ───────────────────────────
+
+func _update_arena(dt: float) -> void:
+	if phase == Phase.FIGHT:
+		shrink_timer -= dt
+		if shrink_timer <= 0.0:
+			shrink_timer = Tuning.SHRINK_INTERVAL
+			if arena_target > Tuning.ARENA_MIN_RADIUS:
+				arena_target = maxf(Tuning.ARENA_MIN_RADIUS, arena_target - Tuning.SHRINK_STEP)
+				_emit("shrink", {"radius": arena_target})
+	arena_radius = move_toward(arena_radius, arena_target, Tuning.SHRINK_SPEED * dt)
+
+
+func _update_lava(dt: float) -> void:
+	for p: PlayerState in players.values():
+		if not p.alive:
+			continue
+		p.in_lava = p.position.distance_to(Tuning.ARENA_CENTER) > arena_radius
+		if p.in_lava and damage_enabled():
+			p.hp = maxf(0.0, p.hp - Tuning.LAVA_DPS * dt)
+
+
+func _check_deaths() -> void:
+	for p: PlayerState in players.values():
+		if p.alive and p.hp <= 0.0:
+			_kill(p)
+
+
+func _kill(p: PlayerState) -> void:
+	p.alive = false
+	p.knock_velocity = Vector2.ZERO
+	p.death_order = _deaths
+	_deaths += 1
+	var killer := p.last_hitter
+	if killer != 0 and killer != p.id and players.has(killer):
+		players[killer].gold += Tuning.GOLD_KILL
+		roster_dirty = true
+	_emit("death", {"id": p.id, "by": killer, "pos": p.position})
+
+
+func _check_round_end() -> void:
+	if phase != Phase.FIGHT:
+		return
+	var survivors: Array[PlayerState] = []
+	for p: PlayerState in players.values():
+		if p.alive:
+			survivors.append(p)
+	if survivors.size() > 1:
+		return
+	round_winner = survivors[0].id if survivors.size() == 1 else 0
+	if round_winner != 0:
+		players[round_winner].score += 1
+	# 골드: 참가 보상 + 나보다 먼저 죽은 사람 수만큼 보너스
+	for p: PlayerState in players.values():
+		var outlived := p.death_order if not p.alive else _deaths
+		p.gold += Tuning.GOLD_ROUND + Tuning.GOLD_PER_PLACE * maxi(outlived, 0)
+		if p.score >= Tuning.WIN_ROUNDS:
+			match_winner = p.id
+	roster_dirty = true
+	_set_phase(Phase.ROUND_END, Tuning.ROUND_END_TIME)
+	_emit("round_end", {"winner": round_winner})
 
 
 # ─────────────────────────── 스킬 ───────────────────────────
@@ -169,7 +333,8 @@ func _hit(victim: PlayerState, attacker_id: int, dir: Vector2, damage: float, kn
 # ─────────────────────────── 내보내기 ───────────────────────────
 
 ## 클라이언트에 보낼 현재 상태. 키를 짧게 써서 패킷 크기를 줄인다.
-##   t: 틱, ph: 단계, p: 플레이어들, j: 투사체들
+##   t 틱 · ph 단계 · pt 단계 남은 시간 · rd 라운드 · ar 아레나 반지름 · aw 축소 경고
+##   st 다음 축소까지 · rw 라운드 승자 · mw 경기 승자 · p 플레이어들 · j 투사체들
 func snapshot() -> Dictionary:
 	var ps := {}
 	for id: int in players:
@@ -181,15 +346,22 @@ func snapshot() -> Dictionary:
 	var js := {}
 	for proj in projectiles:
 		js[proj.id] = {"pos": proj.position, "k": proj.kind, "o": proj.owner, "a": proj.velocity.angle()}
-	return {"t": tick, "ph": phase, "p": ps, "j": js}
+	return {
+		"t": tick, "ph": phase, "pt": phase_time, "rd": round_number,
+		"ar": arena_radius, "aw": arena_warning(), "st": shrink_timer,
+		"rw": round_winner, "mw": match_winner, "p": ps, "j": js,
+	}
 
 
-## 자주 안 바뀌는 정보 (이름·색·플랫폼·보유 스킬). 바뀔 때만 reliable로 보낸다.
+## 자주 안 바뀌는 정보 (이름·색·플랫폼·점수·골드·보유 스킬). 바뀔 때만 reliable로 보낸다.
 func roster() -> Dictionary:
 	var r := {}
 	for id: int in players:
 		var p: PlayerState = players[id]
-		r[id] = {"slot": p.slot, "name": p.name, "pf": p.platform, "sp": p.spells.duplicate()}
+		r[id] = {
+			"slot": p.slot, "name": p.name, "pf": p.platform,
+			"sc": p.score, "g": p.gold, "sp": p.spells.duplicate(),
+		}
 	return r
 
 
@@ -218,6 +390,13 @@ func _free_slot() -> int:
 	return 0
 
 
+func _players_by_slot() -> Array[PlayerState]:
+	var list: Array[PlayerState] = []
+	list.assign(players.values())
+	list.sort_custom(func(a: PlayerState, b: PlayerState) -> bool: return a.slot < b.slot)
+	return list
+
+
 func _spawn_point(index: int, count: int) -> Vector2:
 	var angle := TAU * index / maxi(count, 1) - PI / 2.0
-	return Tuning.ARENA_CENTER + Vector2.from_angle(angle) * 150.0 * Tuning.SPAWN_RADIUS_RATIO
+	return Tuning.ARENA_CENTER + Vector2.from_angle(angle) * Tuning.ARENA_RADIUS * Tuning.SPAWN_RADIUS_RATIO

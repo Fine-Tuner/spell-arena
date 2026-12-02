@@ -44,6 +44,8 @@ func play_event(ev: Dictionary) -> void:
 			_add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.35, "color": Color("#ffb347"), "size": 16.0})
 		"fizzle":
 			_add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.2, "color": Color(1, 1, 1, 0.4), "size": 5.0})
+		"death":
+			_add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.6, "color": Color("#ff7a1a"), "size": 26.0})
 
 
 func show_move_marker(world_pos: Vector2) -> void:
@@ -79,8 +81,11 @@ func _draw() -> void:
 
 func _draw_arena() -> void:
 	var c := Tuning.ARENA_CENTER
-	var r: float = _frame.get("ar", 150.0)
-	draw_circle(c, r + 4.0, LAVA_GLOW)
+	var r: float = _frame.get("ar", Tuning.ARENA_RADIUS)
+	var glow := LAVA_GLOW
+	if _frame.get("aw", false) and fmod(Time.get_ticks_msec() / 1000.0, 0.4) < 0.2:
+		glow = Color.WHITE  # 곧 줄어든다는 경고: 가장자리 깜빡임
+	draw_circle(c, r + 4.0, glow)
 	draw_circle(c, r, STONE_EDGE)
 	draw_circle(c, maxf(r - 3.0, 0.0), STONE)
 
