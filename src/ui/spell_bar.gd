@@ -6,6 +6,7 @@ const SLOT := 22.0
 const GAP := 3.0
 const HP_HEIGHT := 5.0
 
+var show_slots := true   ## 모바일에서는 스킬 칸 대신 터치 버튼을 쓰므로 체력바만
 var _entry := {}      ## 내 플레이어의 스냅샷 항목
 var _owned := {}      ## {Spell: 레벨}
 
@@ -33,6 +34,8 @@ func _draw() -> void:
 	draw_rect(hp_rect.grow(1.0), Color(0, 0, 0, 0.7))
 	draw_rect(Rect2(hp_rect.position, Vector2(width * ratio, HP_HEIGHT)), Look.hp_color(ratio))
 
+	if not show_slots:
+		return
 	# 스킬 칸
 	var cds: Array = _entry.get("cd", [])
 	for i in Look.SPELL_ORDER.size():

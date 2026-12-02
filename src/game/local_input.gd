@@ -21,6 +21,7 @@ var touch_move := Vector2.ZERO       ## 가상 조이스틱 방향 (터치 조�
 
 var own_position := Vector2.ZERO     ## 내 캐릭터의 현재 위치 (탭 시전 방향 계산용)
 var own_facing := 0.0
+var enemy_positions: Array[Vector2] = []   ## 살아 있는 상대 위치 (모바일 자동 조준용)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -63,12 +64,29 @@ func cast_forward(spell: int) -> void:
 	cast(spell, own_position + Vector2.from_angle(own_facing) * 100.0)
 
 
-## 화면에 그려지는 내 캐릭터 정보를 받아둔다
+## 화면에 그려지는 내 캐릭터·상대 정보를 받아둔다
 func observe(frame: Dictionary, my_id: int) -> void:
-	var me: Dictionary = frame.get("p", {}).get(my_id, {})
+	var players: Dictionary = frame.get("p", {})
+	var me: Dictionary = players.get(my_id, {})
 	if not me.is_empty():
 		own_position = me["pos"]
 		own_facing = me["f"]
+	enemy_positions.clear()
+	for id: int in players:
+		if id != my_id and (int(players[id]["fl"]) & PlayerState.FLAG_ALIVE) != 0:
+			enemy_positions.append(players[id]["pos"])
+
+
+## 가장 가까운 상대 위치. 없으면 바라보는 방향 앞
+func nearest_enemy_or_forward() -> Vector2:
+	var best := own_position + Vector2.from_angle(own_facing) * 100.0
+	var best_dist := INF
+	for pos in enemy_positions:
+		var d := own_position.distance_to(pos)
+		if d < best_dist:
+			best_dist = d
+			best = pos
+	return best
 
 
 func _mouse_world() -> Vector2:

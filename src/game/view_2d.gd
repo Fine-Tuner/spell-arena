@@ -17,8 +17,20 @@ var _me := 0
 var _effects: Array[Dictionary] = []   ## {kind, pos, age, life, color, ...}
 
 
+var _aim := {}   ## 모바일 조준선 {spell, dir}
+
+
 func screen_to_world(screen_pos: Vector2) -> Vector2:
-	return screen_pos  # 2D 임시 화면은 화면 좌표 = 월드 좌표
+	return get_canvas_transform().affine_inverse() * screen_pos
+
+
+func world_to_screen(world_pos: Vector2) -> Vector2:
+	return get_canvas_transform() * world_pos
+
+
+## 모바일에서 스킬 버튼을 끄는 동안 내 캐릭터에서 조준선을 그린다
+func show_aim(spell: int, dir: Vector2, active: bool) -> void:
+	_aim = {"spell": spell, "dir": dir} if active and dir != Vector2.ZERO else {}
 
 
 func render(frame: Dictionary, roster: Dictionary, me: int, delta: float) -> void:
@@ -75,6 +87,7 @@ func _draw() -> void:
 	var projectiles: Dictionary = _frame.get("j", {})
 	for id: int in projectiles:
 		_draw_projectile(projectiles[id])
+	_draw_aim(players)
 
 
 func _draw_arena() -> void:
@@ -118,6 +131,23 @@ func _draw_player(id: int, p: Dictionary) -> void:
 	var name_pos := pos + Vector2(-width / 2.0 + 6.0, -r - 8.0)
 	draw_string(font, name_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1, 0.85))
 	Look.draw_platform_icon(self, info.get("pf", Tuning.Platform.PC), name_pos + Vector2(-7, -3))
+
+
+func _draw_aim(players: Dictionary) -> void:
+	if _aim.is_empty() or not players.has(_me):
+		return
+	var from: Vector2 = players[_me]["pos"]
+	var dir: Vector2 = _aim["dir"]
+	var spell: int = _aim["spell"]
+	var length := minf(float(Tuning.SPELLS[spell].get("range", 140.0)), 140.0)
+	var c: Color = Look.SPELL_COLORS.get(spell, Color.WHITE)
+	var dash := 6.0
+	var d := 10.0
+	while d < length:
+		draw_line(from + dir * d, from + dir * minf(d + dash * 0.6, length), Color(c, 0.8), 1.5)
+		d += dash
+	if spell == Tuning.Spell.BLINK:
+		draw_arc(from + dir * length, Tuning.PLAYER_RADIUS, 0.0, TAU, 16, Color(c, 0.8), 1.0)
 
 
 func _draw_projectile(j: Dictionary) -> void:

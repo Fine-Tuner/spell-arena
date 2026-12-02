@@ -10,6 +10,7 @@ class_name DevArgs
 ##   --name=이름          닉네임 지정 (저장 안 함)
 ##   --mobile             모바일 조작으로 실행 (PC에서 터치 UI 테스트)
 ##   --shop-test          (호스트) 바로 상점 단계로 (봇이 1명 이상 있어야 함)
+##   --touch-demo         (--mobile과 함께) 가짜 터치로 조이스틱·스킬 조준을 띄움 (스크린샷 확인용)
 ##   --screenshot=경로    화면을 PNG로 저장 (--shot-delay=초, 기본 2초)
 ##
 ## 예) godot --headless --path . -- --host --bot --test-seconds=5

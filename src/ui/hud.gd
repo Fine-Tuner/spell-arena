@@ -114,6 +114,12 @@ func _ready() -> void:
 	_shop.grow_vertical = Control.GROW_DIRECTION_BOTH
 
 
+## 모바일: 스킬 칸 숨기고 체력바만 (스킬은 터치 버튼으로)
+func set_mobile(mobile: bool) -> void:
+	_spell_bar.show_slots = not mobile
+	_start_button.text = "경기 시작" if mobile else "경기 시작 (Enter)"
+
+
 func _process(delta: float) -> void:
 	# 가운데 안내: 잠깐 커졌다가 서서히 사라진다
 	_announce_age += delta

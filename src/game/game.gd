@@ -16,6 +16,7 @@ const MENU_SCENE := "res://src/ui/menu.tscn"
 @onready var _hud: Hud = $HudLayer/Hud
 
 var _roster := {}
+var _touch: TouchControls             ## 모바일일 때만 생성
 
 # ── 호스트 전용 ──
 var _sim: Sim
@@ -44,6 +45,8 @@ func _ready() -> void:
 	_hud.start_requested.connect(_on_start_requested)
 	_hud.add_bot_requested.connect(_add_bot)
 	_hud.buy_requested.connect(_on_buy_requested)
+	if Net.platform == Tuning.Platform.MOBILE:
+		_setup_touch()
 	_hud.remove_bot_requested.connect(_remove_bot)
 
 	if multiplayer.is_server():
@@ -83,6 +86,21 @@ func _process(delta: float) -> void:
 	_input.observe(frame, me)
 	_view.render(frame, _roster, me, delta)
 	_hud.render(frame, _roster, me, multiplayer.is_server(), _status_line())
+	if _touch:
+		var phase: int = frame.get("ph", 0)
+		var acting := phase == Tuning.Phase.WARMUP or phase == Tuning.Phase.FIGHT
+		_touch.set_state(frame.get("p", {}).get(me, {}), _roster.get(me, {}).get("sp", {}), acting)
+
+
+func _setup_touch() -> void:
+	_touch = TouchControls.new()
+	_touch.input = _input
+	_touch.view = _view
+	_touch.aim_changed.connect(_view.show_aim)
+	$HudLayer.add_child(_touch)
+	_hud.set_mobile(true)
+	if not OS.has_feature("mobile"):
+		Input.emulate_touch_from_mouse = true  # PC에서 --mobile 테스트: 마우스를 손가락처럼
 
 
 # ─────────────────────────── 호스트 ───────────────────────────
@@ -247,6 +265,8 @@ func _setup_test_mode() -> void:
 	if shot != "":
 		var delay := DevArgs.value("shot-delay").to_float()
 		get_tree().create_timer(delay if delay > 0.0 else 2.0).timeout.connect(_save_screenshot.bind(shot))
+	if DevArgs.has("touch-demo") and _touch:
+		get_tree().create_timer(1.0).timeout.connect(_touch_demo)
 	var seconds := DevArgs.value("test-seconds").to_float()
 	if seconds <= 0.0:
 		return
@@ -256,6 +276,32 @@ func _setup_test_mode() -> void:
 	add_child(timer)
 	timer.start()
 	get_tree().create_timer(seconds).timeout.connect(get_tree().quit)
+
+
+## --touch-demo: 가짜 터치(조이스틱 + 화염구 버튼 끌기)를 넣어서 모바일 조작을 화면으로 확인
+func _touch_demo() -> void:
+	var xf := get_viewport().get_final_transform()
+	var stick := Vector2(70, 290)
+	_fake_touch(0, xf * stick, true)
+	_fake_drag(0, xf * (stick + Vector2(18, -12)))
+	var btn: Vector2 = _touch.buttons()[Tuning.Spell.FIREBALL][0]
+	_fake_touch(1, xf * btn, true)
+	_fake_drag(1, xf * (btn + Vector2(-30, -22)))
+
+
+func _fake_touch(index: int, pos: Vector2, pressed: bool) -> void:
+	var ev := InputEventScreenTouch.new()
+	ev.index = index
+	ev.position = pos
+	ev.pressed = pressed
+	Input.parse_input_event(ev)
+
+
+func _fake_drag(index: int, pos: Vector2) -> void:
+	var ev := InputEventScreenDrag.new()
+	ev.index = index
+	ev.position = pos
+	Input.parse_input_event(ev)
 
 
 func _save_screenshot(path: String) -> void:
