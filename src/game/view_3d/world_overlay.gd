@@ -104,8 +104,8 @@ func _draw_effect(e: Dictionary) -> void:
 			for i in range(1, 7):
 				pts.append((from.lerp(to, i / 7.0) + normal * rng.randf_range(-3.0, 3.0)).round())
 			pts.append(to)
-			draw_polyline(pts, Color(1, 1, 1, 1.0 - k), 1.0)
-			draw_polyline(pts, Color(c, (1.0 - k) * 0.6), 3.0)
+			draw_polyline(pts, Color(c, (1.0 - k) * 0.7), 5.0)
+			draw_polyline(pts, Color(1, 1, 0.85, 1.0 - k * 0.5), 2.0)
 
 
 ## 바닥에 납작하게 누운 원 (카메라가 기울어서 타원으로 보인다)

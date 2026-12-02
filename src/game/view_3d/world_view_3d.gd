@@ -25,7 +25,10 @@ var _camera: Camera3D
 var _arena: Arena3D
 var _players_root: Node3D
 var _projectiles_root: Node3D
+var _fx: Fx3D
 var _overlay: WorldOverlay
+var _roster := {}
+var _me := 0
 var _models := {}          ## {id: WizardModel}
 var _projectile_nodes := {}   ## {id: Node3D}
 var _frame := {}
@@ -105,6 +108,8 @@ func _build_world() -> void:
 	_viewport.add_child(_players_root)
 	_projectiles_root = Node3D.new()
 	_viewport.add_child(_projectiles_root)
+	_fx = Fx3D.new()
+	_viewport.add_child(_fx)
 
 
 # ─────────────────────────── 좌표 변환 ───────────────────────────
@@ -115,14 +120,13 @@ func project(world_pos: Vector2, height: float = 0.0) -> Vector2:
 
 
 func world_to_screen(world_pos: Vector2) -> Vector2:
-	return project(world_pos) + _container.position
+	return project(world_pos)
 
 
 ## 화면 좌표 → 바닥(높이 0)의 시뮬 좌표. 카메라에서 광선을 쏴서 바닥과 만나는 점을 구한다
 func screen_to_world(screen_pos: Vector2) -> Vector2:
-	var p := screen_pos - _container.position
-	var from := _camera.project_ray_origin(p)
-	var dir := _camera.project_ray_normal(p)
+	var from := _camera.project_ray_origin(screen_pos)
+	var dir := _camera.project_ray_normal(screen_pos)
 	if absf(dir.y) < 0.0001:
 		return Tuning.ARENA_CENTER
 	return to2d(from + dir * (-from.y / dir.y))
@@ -142,6 +146,8 @@ func ground_squash() -> float:
 
 func render(frame: Dictionary, roster: Dictionary, me: int, delta: float) -> void:
 	_frame = frame
+	_roster = roster
+	_me = me
 	_arena.set_state(float(frame.get("ar", Tuning.ARENA_RADIUS)) * UNIT, frame.get("aw", false))
 	_sync_players(frame.get("p", {}), roster, delta)
 	_sync_projectiles(frame.get("j", {}))
@@ -152,25 +158,42 @@ func render(frame: Dictionary, roster: Dictionary, me: int, delta: float) -> voi
 func play_event(ev: Dictionary) -> void:
 	match ev["type"]:
 		"hit":
+			var d: Vector2 = ev["dir"]
+			var dir3 := Vector3(d.x, 0, d.y)
 			var model: WizardModel = _models.get(ev["id"])
 			if model:
-				var d: Vector2 = ev["dir"]
-				model.hit(Vector3(d.x, 0, d.y))
+				model.hit(dir3)
+			var c: Color = Look.SPELL_COLORS.get(int(ev.get("spell", 0)), Color.WHITE)
+			_fx.burst(to3d(ev["pos"], 0.6), c, 16, 4.0, 0.4, dir3 + Vector3.UP * 0.5, 50.0)
+			_fx.burst(to3d(ev["pos"], 0.6), Color.WHITE, 6, 2.0, 0.2)
 			_overlay.add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.25, "color": Color.WHITE, "size": 14.0})
+			if ev["id"] == _me or ev.get("by", 0) == _me:
+				shake(2.0)
 		"clash":
+			_fx.burst(to3d(ev["pos"], 0.55), Color("#ffb347"), 20, 3.5, 0.45)
 			_overlay.add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.35, "color": Color("#ffb347"), "size": 18.0})
 		"fizzle":
-			_overlay.add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.2, "color": Color(1, 1, 1, 0.5), "size": 6.0})
+			_fx.burst(to3d(ev["pos"], 0.55), Look.SPELL_COLORS.get(int(ev.get("spell", 0)), Color.WHITE), 6, 1.0, 0.3)
 		"death":
-			_overlay.add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.7, "color": Color("#ff7a1a"), "size": 30.0})
+			_fx.lava_death(to3d(ev["pos"]), Look.player_color(_roster, ev["id"]))
+			shake(4.0 if ev["id"] == _me else 2.0)
 		"lightning":
-			_overlay.add_effect({"kind": "bolt", "from": ev["from"], "to": ev["to"], "life": 0.2, "color": Look.SPELL_COLORS[Tuning.Spell.LIGHTNING], "seed": randi()})
+			var c: Color = Look.SPELL_COLORS[Tuning.Spell.LIGHTNING]
+			_overlay.add_effect({"kind": "bolt", "from": ev["from"], "to": ev["to"], "life": 0.2, "color": c, "seed": randi()})
+			_fx.burst(to3d(ev["to"], 0.55), c, 10, 2.5, 0.3)
 		"blink":
 			var c: Color = Look.SPELL_COLORS[Tuning.Spell.BLINK]
-			_overlay.add_effect({"kind": "ring", "pos": ev["from"], "life": 0.3, "color": c, "size": 14.0})
+			_fx.burst(to3d(ev["from"], 0.5), c, 18, 1.5, 0.5, Vector3.UP, 60.0, 2.0)
+			_fx.burst(to3d(ev["to"], 0.5), c, 18, 2.5, 0.4)
 			_overlay.add_effect({"kind": "ring", "pos": ev["to"], "life": 0.3, "color": c, "size": 14.0})
 		"reflect":
-			_overlay.add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.25, "color": Look.SPELL_COLORS[Tuning.Spell.REFLECT], "size": 12.0})
+			_fx.burst(to3d(ev["pos"], 0.6), Look.SPELL_COLORS[Tuning.Spell.REFLECT], 14, 3.0, 0.35)
+		"shrink":
+			# 줄어드는 가장자리에서 불똥이 튄다
+			var r := float(ev.get("radius", Tuning.ARENA_RADIUS)) + Tuning.SHRINK_STEP
+			for i in 10:
+				var a := TAU * i / 10.0
+				_fx.burst(to3d(Tuning.ARENA_CENTER + Vector2.from_angle(a) * r, 0.1), Color("#ff7a1a"), 6, 2.5, 0.6, Vector3.UP, 30.0, -8.0)
 
 
 func show_move_marker(world_pos: Vector2) -> void:
@@ -181,7 +204,7 @@ func show_aim(spell: int, dir: Vector2, active: bool) -> void:
 	_overlay.set_aim(spell, dir, active)
 
 
-## 화면 흔들림 (정수 픽셀 단위로 흔들어야 도트가 뭉개지지 않는다)
+## 화면 흔들림. 카메라를 "정확히 픽셀 단위"로 옮겨야 도트가 뭉개지지 않는다
 func shake(strength: float) -> void:
 	_shake = maxf(_shake, strength)
 
@@ -234,10 +257,13 @@ func _make_projectile(kind: int) -> Node3D:
 	light.light_energy = 1.0
 	light.omni_range = 1.6
 	root.add_child(light)
+	root.add_child(Fx3D.trail(c))
 	return root
 
 
 func _update_shake(delta: float) -> void:
 	_shake = maxf(0.0, _shake - delta * 12.0)
 	var amount := roundi(_shake)
-	_container.position = Vector2(randi_range(-amount, amount), randi_range(-amount, amount)) if amount > 0 else Vector2.ZERO
+	var meters_per_pixel := _camera.size / maxf(_viewport.size.y, 1.0)
+	_camera.h_offset = randi_range(-amount, amount) * meters_per_pixel
+	_camera.v_offset = randi_range(-amount, amount) * meters_per_pixel

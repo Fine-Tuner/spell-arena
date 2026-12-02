@@ -268,6 +268,8 @@ func _setup_test_mode() -> void:
 	if shot != "":
 		var delay := DevArgs.value("shot-delay").to_float()
 		get_tree().create_timer(delay if delay > 0.0 else 2.0).timeout.connect(_save_screenshot.bind(shot))
+	if DevArgs.has("fx-demo"):
+		get_tree().create_timer(1.0).timeout.connect(_fx_demo)
 	if DevArgs.has("touch-demo") and _touch:
 		get_tree().create_timer(1.0).timeout.connect(_touch_demo)
 	var seconds := DevArgs.value("test-seconds").to_float()
@@ -279,6 +281,19 @@ func _setup_test_mode() -> void:
 	add_child(timer)
 	timer.start()
 	get_tree().create_timer(seconds).timeout.connect(get_tree().quit)
+
+
+## --fx-demo: 모든 연출을 한 번에 터뜨린다 (스크린샷으로 효과 확인)
+func _fx_demo() -> void:
+	var c := Tuning.ARENA_CENTER
+	var me := multiplayer.get_unique_id()
+	_view.play_event({"type": "hit", "id": me, "by": 0, "pos": c + Vector2(-90, -40), "dir": Vector2.RIGHT, "spell": Tuning.Spell.FIREBALL})
+	_view.play_event({"type": "clash", "pos": c + Vector2(0, -70)})
+	_view.play_event({"type": "lightning", "from": c + Vector2(-130, 50), "to": c + Vector2(-30, 70)})
+	_view.play_event({"type": "blink", "from": c + Vector2(50, 50), "to": c + Vector2(110, 20)})
+	_view.play_event({"type": "reflect", "pos": c + Vector2(90, -60)})
+	_view.play_event({"type": "death", "id": me, "pos": c + Vector2(185, 30)})
+	_view.play_event({"type": "shrink", "radius": Tuning.ARENA_RADIUS - Tuning.SHRINK_STEP})
 
 
 ## --touch-demo: 가짜 터치(조이스틱 + 화염구 버튼 끌기)를 넣어서 모바일 조작을 화면으로 확인
