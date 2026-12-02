@@ -5,16 +5,27 @@ extends RefCounted
 
 const FLAG_ALIVE := 1
 const FLAG_MOVING := 2
+const FLAG_SHIELD := 4
+const FLAG_LAVA := 8
+const FLAG_KNOCKED := 16
 
 var id: int
 var slot: int                  ## 0..MAX_PLAYERS-1, 색깔 결정
 var name: String
 var platform: int              ## Tuning.Platform
 var position := Vector2.ZERO
+var knock_velocity := Vector2.ZERO
 var facing := 0.0              ## 바라보는 방향 (라디안, Vector2.angle() 기준)
+var hp := Tuning.PLAYER_MAX_HP
 var alive := true
 var moving := false
+var in_lava := false
+var shield_time := 0.0         ## 반사막 남은 시간
+var cast_time := 0.0           ## 시전 동작 남은 시간
+var last_hitter := 0           ## 마지막으로 나를 맞힌 플레이어 (처치 크레딧)
 var warp := 0                  ## 순간이동·리스폰할 때마다 1 증가 → 클라이언트가 보간하지 않고 바로 옮김
+var spells := {}               ## {Tuning.Spell: 레벨}
+var cooldowns := {}            ## {Tuning.Spell: 남은 초}
 var input := PlayerInput.new()
 
 var _done_target_seq := 0      ## 이미 도착했거나 취소된 우클릭 명령 번호
@@ -26,11 +37,26 @@ func _init(p_id: int, p_slot: int, p_name: String, p_platform: int) -> void:
 	slot = p_slot
 	name = p_name
 	platform = p_platform
+	reset_spells()
+
+
+func reset_spells() -> void:
+	spells.clear()
+	for s in Tuning.STARTING_SPELLS:
+		spells[s] = 1
+	cooldowns.clear()
 
 
 func respawn(at: Vector2) -> void:
 	position = at
+	knock_velocity = Vector2.ZERO
+	hp = Tuning.PLAYER_MAX_HP
 	alive = true
+	in_lava = false
+	shield_time = 0.0
+	cast_time = 0.0
+	last_hitter = 0
+	cooldowns.clear()
 	facing = (Tuning.ARENA_CENTER - at).angle()
 	warp += 1
 	cancel_orders()
@@ -42,13 +68,45 @@ func cancel_orders() -> void:
 	_done_cast_seq = input.cast_seq
 
 
-func step_movement(dt: float) -> void:
-	var walk := _walk_velocity(dt)
-	position += walk * dt
+## 아직 처리하지 않은 스킬 요청을 꺼낸다. 없으면 -1.
+## 쿨다운 중이어도 요청은 소비된다 (쿨다운 끝나고 저절로 나가지 않게).
+func take_cast_request() -> int:
+	if input.cast_seq > _done_cast_seq:
+		_done_cast_seq = input.cast_seq
+		return input.cast_spell
+	return -1
+
+
+func is_ready(spell: int) -> bool:
+	return spells.has(spell) and float(cooldowns.get(spell, 0.0)) <= 0.0
+
+
+func tick_timers(dt: float) -> void:
+	for s: int in cooldowns.keys():
+		cooldowns[s] = maxf(0.0, cooldowns[s] - dt)
+	shield_time = maxf(0.0, shield_time - dt)
+	cast_time = maxf(0.0, cast_time - dt)
+
+
+## 넉백을 받는다. 체력이 낮을수록 더 멀리 날아간다.
+func knock(dir: Vector2, strength: float) -> void:
+	var bonus := 1.0 + Tuning.LOW_HP_KNOCK_BONUS * (1.0 - hp / Tuning.PLAYER_MAX_HP)
+	knock_velocity += dir * strength * bonus
+
+
+func step_movement(dt: float, can_walk: bool) -> void:
+	var walk := _walk_velocity(dt) if can_walk else Vector2.ZERO
+	# 강하게 밀려나는 중에는 걷기로 버티기 어렵다
+	var control := clampf(1.0 - knock_velocity.length() / Tuning.KNOCK_CONTROL_SPEED, Tuning.KNOCK_MIN_CONTROL, 1.0)
+	walk *= control
+	position += (walk + knock_velocity) * dt
+	knock_velocity *= exp(-Tuning.KNOCK_DAMPING * dt)
+	if knock_velocity.length() < Tuning.KNOCK_STOP_SPEED:
+		knock_velocity = Vector2.ZERO
 	var r := Tuning.PLAYER_RADIUS
 	position = position.clamp(Vector2(r, r), Tuning.WORLD_SIZE - Vector2(r, r))
 	moving = walk.length_squared() > 1.0
-	if moving:
+	if moving and cast_time <= 0.0:
 		facing = walk.angle()
 
 
@@ -58,7 +116,23 @@ func flags() -> int:
 		f |= FLAG_ALIVE
 	if moving:
 		f |= FLAG_MOVING
+	if shield_time > 0.0:
+		f |= FLAG_SHIELD
+	if in_lava:
+		f |= FLAG_LAVA
+	if knock_velocity != Vector2.ZERO:
+		f |= FLAG_KNOCKED
 	return f
+
+
+## 스킬별 남은 쿨다운 (인덱스 = Tuning.Spell)
+func cooldown_list() -> Array:
+	var out := []
+	out.resize(Tuning.Spell.size())
+	out.fill(0.0)
+	for s: int in cooldowns:
+		out[s] = snappedf(cooldowns[s], 0.01)
+	return out
 
 
 func _walk_velocity(dt: float) -> Vector2:

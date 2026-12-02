@@ -18,20 +18,11 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	_status = _label(FONT_SMALL, Vector2(4, 2))
+	# 위쪽 줄: 왼쪽 상태 / 가운데 단계 / 오른쪽 점수판 (모두 화면 폭 전체를 쓰고 정렬만 다르게)
+	_status = _top_label(FONT_SMALL, HORIZONTAL_ALIGNMENT_LEFT)
 	_status.modulate = Color(1, 1, 1, 0.7)
-
-	_phase = _label(FONT_NORMAL, Vector2.ZERO)
-	_phase.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_phase.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_phase.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_phase.position.y = 4
-
-	_board = _label(FONT_SMALL, Vector2.ZERO)
-	_board.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_board.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_board.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_board.position = Vector2(-4, 4)
+	_phase = _top_label(FONT_NORMAL, HORIZONTAL_ALIGNMENT_CENTER)
+	_board = _top_label(FONT_SMALL, HORIZONTAL_ALIGNMENT_RIGHT)
 
 	_start_button = Button.new()
 	_start_button.text = "경기 시작 (Enter)"
@@ -79,12 +70,21 @@ static func platform_label(platform: int) -> String:
 	return "PC"
 
 
-func _label(font_size: int, pos: Vector2) -> Label:
+func _label(font_size: int) -> Label:
 	var l := Label.new()
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	l.add_theme_constant_override("outline_size", 3)
-	l.position = pos
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(l)
+	return l
+
+
+func _top_label(font_size: int, align: HorizontalAlignment) -> Label:
+	var l := _label(font_size)
+	l.horizontal_alignment = align
+	l.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	l.offset_left = 4
+	l.offset_right = -4
+	l.offset_top = 3
 	return l

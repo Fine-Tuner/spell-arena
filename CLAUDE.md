@@ -40,6 +40,7 @@
   godot --headless --path . -- --host --bot --test-seconds=5 &
   godot --headless --path . -- --join=127.0.0.1 --bot --test-seconds=4
   ```
+- 화면 확인: `tools/screenshot.sh 저장경로.png [지연초] [호스트 추가 인자]` → 창을 띄워 PNG 저장 (맥이 깨어 있어야 함)
 - 에디터에서 2명: 디버그 → 실행 인스턴스 사용자 지정 → 다중 인스턴스 2개 → 실행. 한쪽 "방 만들기", 다른 쪽 "참가"
 - 같은 와이파이의 다른 기기: 호스트 HUD의 "내 IP"로 참가 (방화벽 UDP 24680 허용)
 

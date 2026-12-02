@@ -29,7 +29,8 @@ var _buffer := SnapshotBuffer.new()
 var _pending_events: Array[Dictionary] = []   ## 화면 시점이 따라잡으면 재생할 이벤트
 
 # ── 테스트용 ──
-var _bot := DevArgs.has("bot")
+var _bot_brain: BotBrain = BotBrain.new() if DevArgs.has("bot") else null
+var _last_frame := {}
 
 
 func _ready() -> void:
@@ -52,8 +53,8 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	_input.sample()
-	if _bot:
-		_input.state.move_dir = Vector2.LEFT if multiplayer.is_server() else Vector2.RIGHT
+	if _bot_brain:
+		_bot_brain.think(_last_frame, multiplayer.get_unique_id(), _roster, _input.state, delta)
 	if multiplayer.is_server():
 		_host_tick(delta)
 	else:
@@ -64,6 +65,7 @@ func _process(delta: float) -> void:
 	var frame := _current_frame(delta)
 	if frame.is_empty():
 		return
+	_last_frame = frame
 	var me := multiplayer.get_unique_id()
 	_input.observe(frame, me)
 	_view.render(frame, _roster, me, delta)
@@ -179,6 +181,11 @@ func _leave(message: String = "") -> void:
 # ─────────────────────────── 테스트 ───────────────────────────
 
 func _setup_test_mode() -> void:
+	# --screenshot=경로 [--shot-delay=초]: 화면을 PNG로 저장 (창 모드에서만 의미 있음)
+	var shot := DevArgs.value("screenshot")
+	if shot != "":
+		var delay := DevArgs.value("shot-delay").to_float()
+		get_tree().create_timer(delay if delay > 0.0 else 2.0).timeout.connect(_save_screenshot.bind(shot))
 	var seconds := DevArgs.value("test-seconds").to_float()
 	if seconds <= 0.0:
 		return
@@ -190,11 +197,16 @@ func _setup_test_mode() -> void:
 	get_tree().create_timer(seconds).timeout.connect(get_tree().quit)
 
 
+func _save_screenshot(path: String) -> void:
+	var err := get_viewport().get_texture().get_image().save_png(path)
+	print("[SHOT] %s (%s)" % [path, error_string(err)])
+
+
 func _print_test_state() -> void:
 	var role := "host" if multiplayer.is_server() else "client"
 	var frame := _current_frame(0.0)
-	var summary := {}
+	var summary := PackedStringArray()
 	for id: int in frame.get("p", {}):
 		var p: Dictionary = frame["p"][id]
-		summary[_roster.get(id, {}).get("name", id)] = (p["pos"] as Vector2).round()
-	print("[TEST %s] phase=%s players=%s" % [role, frame.get("ph"), summary])
+		summary.append("%s%s hp=%d" % [_roster.get(id, {}).get("name", id), (p["pos"] as Vector2).round(), roundi(p.get("hp", 0))])
+	print("[TEST %s] phase=%s proj=%d | %s" % [role, frame.get("ph"), frame.get("j", {}).size(), " | ".join(summary)])

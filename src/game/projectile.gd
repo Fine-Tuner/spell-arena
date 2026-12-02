@@ -1,0 +1,16 @@
+class_name Projectile
+extends RefCounted
+## 날아가는 스킬 하나 (화염구, 유도탄). 호스트의 Sim만 가지고 있다.
+
+var id: int
+var owner: int                 ## 쏜 사람 (반사되면 반사한 사람으로 바뀐다)
+var kind: int                  ## Tuning.Spell
+var position: Vector2
+var velocity: Vector2
+var radius: float
+var damage: float
+var knockback: float
+var life: float                ## 남은 시간 (초)
+var homing_target := 0         ## 유도탄이 쫓는 플레이어
+var turn_rate := 0.0           ## 유도탄 회전 속도 (라디안/초)
+var dead := false
