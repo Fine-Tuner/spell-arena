@@ -5,6 +5,11 @@ class_name DevArgs
 ##   --join=127.0.0.1     실행하자마자 참가
 ##   --bot                내 캐릭터가 자동으로 움직임 (호스트는 왼쪽, 클라이언트는 오른쪽)
 ##   --test-seconds=5     1초마다 상태를 출력하고 N초 뒤 종료
+##   --bots=3             (호스트) 연습용 봇 N명 추가
+##   --autostart          (호스트) 2명 이상이면 바로 경기 시작
+##   --name=이름          닉네임 지정 (저장 안 함)
+##   --mobile             모바일 조작으로 실행 (PC에서 터치 UI 테스트)
+##   --screenshot=경로    화면을 PNG로 저장 (--shot-delay=초, 기본 2초)
 ##
 ## 예) godot --headless --path . -- --host --bot --test-seconds=5
 

@@ -23,6 +23,8 @@ var _ready_peers: Array[int] = []        ## 게임 씬 로딩을 마친 클라�
 var _prev_frame := {}
 var _curr_frame := {}
 var _outbox: Array[Dictionary] = []      ## 다음 스냅샷과 함께 보낼 이벤트
+var _bots: Dictionary[int, BotBrain] = {}   ## 연습용 봇 (id는 음수라 실제 플레이어와 겹치지 않는다)
+var _next_bot_id := -1
 
 # ── 클라이언트 전용 ──
 var _buffer := SnapshotBuffer.new()
@@ -40,11 +42,15 @@ func _ready() -> void:
 	_input.start_requested.connect(_on_start_requested)
 	_input.leave_requested.connect(_leave)
 	_hud.start_requested.connect(_on_start_requested)
+	_hud.add_bot_requested.connect(_add_bot)
+	_hud.remove_bot_requested.connect(_remove_bot)
 
 	if multiplayer.is_server():
 		_sim = Sim.new()
 		_sim.add_player(multiplayer.get_unique_id(), Net.player_name, Net.platform)
 		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+		for i in DevArgs.value("bots").to_int():
+			_add_bot()
 	else:
 		multiplayer.server_disconnected.connect(_leave.bind("호스트와 연결이 끊어졌어요."))
 		# 씬 로딩이 끝났다고 호스트에게 알린다. 그 전에 RPC가 오면 받을 노드가 없어서 오류가 난다.
@@ -79,6 +85,8 @@ func _host_tick(delta: float) -> void:
 	_sim.set_input(multiplayer.get_unique_id(), _input.state)
 	if _autostart and _sim.phase == Tuning.Phase.WARMUP:
 		_sim.start_match()
+	for id: int in _bots:
+		_bots[id].think(_curr_frame, id, _roster, _sim.players[id].input, delta)
 	_sim.step(delta)
 	_prev_frame = _curr_frame
 	_curr_frame = _sim.snapshot()
@@ -110,6 +118,24 @@ func _on_peer_disconnected(id: int) -> void:
 func _on_start_requested() -> void:
 	if multiplayer.is_server():
 		_sim.start_match()
+
+
+## 연습용 봇 추가 (대기실에서만)
+func _add_bot() -> void:
+	if not multiplayer.is_server() or _sim.phase != Tuning.Phase.WARMUP or _sim.players.size() >= Tuning.MAX_PLAYERS:
+		return
+	var id := _next_bot_id
+	_next_bot_id -= 1
+	_sim.add_player(id, "봇%d" % -id, Tuning.Platform.BOT)
+	_bots[id] = BotBrain.new()
+
+
+func _remove_bot() -> void:
+	if not multiplayer.is_server() or _sim.phase != Tuning.Phase.WARMUP or _bots.is_empty():
+		return
+	var id: int = _bots.keys().back()
+	_bots.erase(id)
+	_sim.remove_player(id)
 
 
 # ─────────────────────────── RPC ───────────────────────────

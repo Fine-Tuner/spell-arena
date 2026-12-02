@@ -10,6 +10,8 @@ extends Control
 ##   └               [체력바 + 스킬 칸 5개]               ┘
 
 signal start_requested
+signal add_bot_requested
+signal remove_bot_requested
 
 const FONT_SMALL := 8
 const FONT_NORMAL := 10
@@ -23,6 +25,7 @@ var _feed: Label
 var _announce: Label
 var _hint: Label
 var _start_button: Button
+var _bot_buttons: HBoxContainer
 var _spell_bar: SpellBar
 
 var _feed_lines: Array[Dictionary] = []   ## {text, age}
@@ -72,6 +75,24 @@ func _ready() -> void:
 	_start_button.pressed.connect(func() -> void: start_requested.emit())
 	add_child(_start_button)
 
+	# 연습용 봇 추가/제거 (호스트, 대기실에서만)
+	_bot_buttons = HBoxContainer.new()
+	_bot_buttons.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_bot_buttons.offset_left = -60
+	_bot_buttons.offset_right = 60
+	_bot_buttons.offset_top = -100
+	_bot_buttons.offset_bottom = -82
+	_bot_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	add_child(_bot_buttons)
+	for spec: Array in [["봇 빼기", remove_bot_requested], ["봇 추가", add_bot_requested]]:
+		var b := Button.new()
+		b.text = spec[0]
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", FONT_SMALL)
+		var sig: Signal = spec[1]
+		b.pressed.connect(func() -> void: sig.emit())
+		_bot_buttons.add_child(b)
+
 	_spell_bar = SpellBar.new()
 	var w := SpellBar.bar_width()
 	_spell_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -100,6 +121,7 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 	_status.text = status
 	var phase: int = frame.get("ph", Tuning.Phase.WARMUP)
 	_start_button.visible = is_host and phase == Tuning.Phase.WARMUP
+	_bot_buttons.visible = _start_button.visible
 	_start_button.disabled = roster.size() < Tuning.MIN_PLAYERS_TO_START
 	_phase.text = _phase_text(frame, roster, is_host)
 	_board.text = _board_text(roster, me)
@@ -161,7 +183,7 @@ func _phase_text(frame: Dictionary, roster: Dictionary, is_host: bool) -> String
 	match int(frame.get("ph", 0)):
 		Tuning.Phase.WARMUP:
 			if roster.size() < Tuning.MIN_PLAYERS_TO_START:
-				return "대기실 · 상대를 기다리는 중 (스킬 연습 가능)"
+				return "대기실 · 상대를 기다리거나 봇을 추가하세요 (스킬 연습 가능)"
 			return "대기실 · Enter로 경기 시작" if is_host else "대기실 · 호스트가 시작하길 기다리는 중"
 		Tuning.Phase.COUNTDOWN:
 			return "라운드 %d" % round_no

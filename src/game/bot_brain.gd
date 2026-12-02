@@ -3,15 +3,24 @@ extends RefCounted
 ## 간단한 AI. 화면에 보이는 상태(frame, 스냅샷 형식)만 보고 입력(PlayerInput)을 만든다.
 ## 그래서 호스트의 연습용 봇과 클라이언트의 테스트 봇(--bot) 모두 같은 코드를 쓴다.
 ##
-## 하는 일: 아레나 안쪽을 배회 → 날아오는 투사체 피하기 → 쿨다운 되면 가까운 적에게 스킬
+## 하는 일:
+##   이동 — 가까운 적과 적당한 거리 유지 + 가장자리 피하기 + 날아오는 투사체 피하기(확률)
+##   공격 — 상대 이동을 예측해서 조준, 상황에 맞는 스킬 선택
+##   생존 — 용암에 빠지면 점멸로 탈출, 투사체가 코앞이면 반사막
 
-const DODGE_RANGE := 70.0
-const AIM_ERROR := 0.12        ## 조준 오차 (라디안). 0이면 백발백중
+const PREFERRED_DISTANCE := 110.0
+const DODGE_RANGE := 75.0
+const AIM_ERROR := 0.10        ## 조준 오차 (라디안). 0이면 백발백중
+const DODGE_CHANCE := 0.55     ## 날아오는 투사체를 알아채고 피할 확률
+const REACTION := Vector2(0.3, 0.8)   ## 공격 판단 간격 (초, 최소~최대)
 
 var _rng := RandomNumberGenerator.new()
 var _wander := Vector2.ZERO
 var _wander_timer := 0.0
 var _attack_timer := 0.0
+var _last_seen := {}           ## {id: [틱, 위치]} → 속도 추정용
+var _velocities := {}          ## {id: Vector2}
+var _dodge_rolls := {}         ## {투사체 id: 피할지 여부} (한 번만 굴린다)
 
 
 func _init(seed_value: int = 0) -> void:
@@ -22,65 +31,150 @@ func _init(seed_value: int = 0) -> void:
 
 
 func think(frame: Dictionary, my_id: int, roster: Dictionary, input: PlayerInput, dt: float) -> void:
+	input.move_dir = Vector2.ZERO
 	var players: Dictionary = frame.get("p", {})
 	var me: Dictionary = players.get(my_id, {})
-	input.move_dir = Vector2.ZERO
-	if me.is_empty() or (int(me["fl"]) & PlayerState.FLAG_ALIVE) == 0:
+	if me.is_empty() or not _alive(me):
 		return
+	_track_velocities(frame)
 	var pos: Vector2 = me["pos"]
-	input.move_dir = _choose_move(frame, my_id, pos)
+	var enemy_id := _nearest_enemy(players, my_id, pos)
+	input.move_dir = _choose_move(frame, my_id, pos, enemy_id, dt)
+
+	var owned: Dictionary = roster.get(my_id, {}).get("sp", {})
+	var cds: Array = me.get("cd", [])
+	if _survive(frame, my_id, pos, owned, cds, input):
+		return
 	_attack_timer -= dt
-	if _attack_timer <= 0.0:
-		_attack_timer = _rng.randf_range(0.35, 0.9)
-		_try_attack(players, my_id, roster, me, pos, input)
+	if _attack_timer <= 0.0 and enemy_id != 0:
+		_attack_timer = _rng.randf_range(REACTION.x, REACTION.y)
+		_attack(players[enemy_id], enemy_id, pos, owned, cds, input)
 
 
-func _choose_move(frame: Dictionary, my_id: int, pos: Vector2) -> Vector2:
-	# 배회: 가끔 방향을 바꾼다
-	_wander_timer -= 1.0 / Tuning.TICK_RATE
+# ─────────────────────────── 이동 ───────────────────────────
+
+func _choose_move(frame: Dictionary, my_id: int, pos: Vector2, enemy_id: int, dt: float) -> Vector2:
+	_wander_timer -= dt
 	if _wander_timer <= 0.0:
-		_wander_timer = _rng.randf_range(0.6, 1.4)
-		_wander = Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(0.3, 1.0)
+		_wander_timer = _rng.randf_range(0.5, 1.2)
+		_wander = Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(0.2, 0.8)
 	var move := _wander
-	# 가장자리에 가까우면 중심 쪽으로
-	var arena_r: float = frame.get("ar", 150.0)
+
+	# 적과 적당한 거리 유지
+	if enemy_id != 0:
+		var to_enemy: Vector2 = frame["p"][enemy_id]["pos"] - pos
+		var gap := to_enemy.length() - PREFERRED_DISTANCE
+		move += to_enemy.normalized() * clampf(gap / 60.0, -1.0, 1.0) * 0.6
+
+	# 가장자리에 가까울수록 강하게 중심 쪽으로
+	var arena_r: float = frame.get("ar", Tuning.ARENA_RADIUS)
 	var to_center := Tuning.ARENA_CENTER - pos
-	if to_center.length() > arena_r * 0.55:
-		move = move * 0.3 + to_center.normalized()
+	var edge := to_center.length() / maxf(arena_r, 1.0)
+	if edge > 0.5:
+		move += to_center.normalized() * (edge - 0.5) * 4.0
+
 	# 날아오는 투사체 피하기: 진행 방향의 수직으로 비켜선다
-	for proj: Dictionary in frame.get("j", {}).values():
+	for proj_id: int in frame.get("j", {}):
+		var proj: Dictionary = frame["j"][proj_id]
 		if int(proj["o"]) == my_id:
 			continue
 		var ppos: Vector2 = proj["pos"]
 		var pdir := Vector2.from_angle(proj["a"])
 		var to_me := pos - ppos
-		if to_me.length() < DODGE_RANGE and to_me.dot(pdir) > 0.0:
+		if to_me.length() > DODGE_RANGE or to_me.dot(pdir) <= 0.0:
+			continue
+		if not _dodge_rolls.has(proj_id):
+			_dodge_rolls[proj_id] = _rng.randf() < DODGE_CHANCE
+		if _dodge_rolls[proj_id]:
 			var side := pdir.orthogonal()
 			if side.dot(to_me) < 0.0:
 				side = -side
-			move = side * 1.5 + move * 0.3
+			move = side * 1.5 + move * 0.2
 	return move.limit_length(1.0)
 
 
-func _try_attack(players: Dictionary, my_id: int, roster: Dictionary, me: Dictionary, pos: Vector2, input: PlayerInput) -> void:
-	var target_pos := Vector2.INF
+# ─────────────────────────── 생존 ───────────────────────────
+
+## 위험하면 방어 스킬을 쓴다. 썼으면 true
+func _survive(frame: Dictionary, my_id: int, pos: Vector2, owned: Dictionary, cds: Array, input: PlayerInput) -> bool:
+	var arena_r: float = frame.get("ar", Tuning.ARENA_RADIUS)
+	var outside := pos.distance_to(Tuning.ARENA_CENTER) > arena_r - 4.0
+	if outside and _ready(Tuning.Spell.BLINK, owned, cds):
+		_cast(input, Tuning.Spell.BLINK, Tuning.ARENA_CENTER)
+		return true
+	if _ready(Tuning.Spell.REFLECT, owned, cds):
+		for proj: Dictionary in frame.get("j", {}).values():
+			if int(proj["o"]) != my_id and pos.distance_to(proj["pos"]) < 28.0 and _rng.randf() < 0.5:
+				_cast(input, Tuning.Spell.REFLECT, pos)
+				return true
+	return false
+
+
+# ─────────────────────────── 공격 ───────────────────────────
+
+func _attack(enemy: Dictionary, enemy_id: int, pos: Vector2, owned: Dictionary, cds: Array, input: PlayerInput) -> void:
+	var enemy_pos: Vector2 = enemy["pos"]
+	var dist := pos.distance_to(enemy_pos)
+	if dist < float(Tuning.SPELLS[Tuning.Spell.LIGHTNING]["range"]) * 0.9 and _ready(Tuning.Spell.LIGHTNING, owned, cds):
+		_cast(input, Tuning.Spell.LIGHTNING, _aim(pos, enemy_pos, enemy_id, 0.0))
+		return
+	if dist < 220.0 and _ready(Tuning.Spell.HOMING, owned, cds):
+		_cast(input, Tuning.Spell.HOMING, _aim(pos, enemy_pos, enemy_id, 0.0))
+		return
+	if dist < 250.0 and _ready(Tuning.Spell.FIREBALL, owned, cds):
+		var speed := float(Tuning.SPELLS[Tuning.Spell.FIREBALL]["speed"])
+		_cast(input, Tuning.Spell.FIREBALL, _aim(pos, enemy_pos, enemy_id, speed))
+
+
+## 상대가 지금 속도로 계속 움직인다고 보고 맞을 지점을 노린다 (+ 약간의 오차)
+func _aim(from: Vector2, target: Vector2, target_id: int, projectile_speed: float) -> Vector2:
+	var lead := Vector2.ZERO
+	if projectile_speed > 0.0:
+		var travel := from.distance_to(target) / projectile_speed
+		lead = (_velocities.get(target_id, Vector2.ZERO) as Vector2) * travel
+	var aim := target + lead - from
+	return from + aim.rotated(_rng.randf_range(-AIM_ERROR, AIM_ERROR))
+
+
+# ─────────────────────────── 도우미 ───────────────────────────
+
+func _track_velocities(frame: Dictionary) -> void:
+	var tick: int = frame.get("t", 0)
+	for id: int in frame.get("p", {}):
+		var pos: Vector2 = frame["p"][id]["pos"]
+		if _last_seen.has(id):
+			var last: Array = _last_seen[id]
+			var ticks := tick - int(last[0])
+			if ticks <= 0:
+				continue
+			_velocities[id] = (pos - (last[1] as Vector2)) / (float(ticks) / Tuning.TICK_RATE)
+		_last_seen[id] = [tick, pos]
+	if _dodge_rolls.size() > 64:
+		_dodge_rolls.clear()
+
+
+func _nearest_enemy(players: Dictionary, my_id: int, pos: Vector2) -> int:
+	var best_id := 0
 	var best := INF
 	for id: int in players:
-		var p: Dictionary = players[id]
-		if id == my_id or (int(p["fl"]) & PlayerState.FLAG_ALIVE) == 0:
+		if id == my_id or not _alive(players[id]):
 			continue
-		var d := pos.distance_to(p["pos"])
+		var d := pos.distance_to(players[id]["pos"])
 		if d < best:
 			best = d
-			target_pos = p["pos"]
-	if target_pos == Vector2.INF or best > 260.0:
-		return
-	var owned: Dictionary = roster.get(my_id, {}).get("sp", {})
-	var cds: Array = me.get("cd", [])
-	var aim := pos + (target_pos - pos).rotated(_rng.randf_range(-AIM_ERROR, AIM_ERROR))
-	for spell: int in [Tuning.Spell.FIREBALL]:
-		if owned.has(spell) and cds.size() > spell and float(cds[spell]) <= 0.0:
-			input.cast_spell = spell
-			input.cast_aim = aim
-			input.cast_seq += 1
-			return
+			best_id = id
+	return best_id
+
+
+static func _alive(p: Dictionary) -> bool:
+	return (int(p.get("fl", 0)) & PlayerState.FLAG_ALIVE) != 0
+
+
+static func _ready(spell: int, owned: Dictionary, cds: Array) -> bool:
+	return owned.has(spell) and cds.size() > spell and float(cds[spell]) <= 0.0
+
+
+static func _cast(input: PlayerInput, spell: int, aim: Vector2) -> void:
+	input.cast_spell = spell
+	input.cast_aim = aim
+	input.cast_seq += 1
