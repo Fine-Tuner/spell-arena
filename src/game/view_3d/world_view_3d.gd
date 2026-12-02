@@ -12,10 +12,10 @@ extends Control
 ## show_aim / screen_to_world / world_to_screen
 
 const UNIT := 0.05                 ## 시뮬 1단위 = 5cm (아레나 반지름 150 → 7.5m)
-const CAMERA_PITCH := 50.0         ## 내려다보는 각도 (도)
-const CAMERA_SIZE := 16.5          ## 화면 세로에 보이는 높이 (m). 작을수록 확대. 월드 끝까지 보이게
+const CAMERA_PITCH := 42.0         ## 내려다보는 각도 (도). 낮을수록 캐릭터 얼굴·몸이 잘 보인다
+const CAMERA_SIZE := 15.0          ## 화면 세로에 보이는 높이 (m). 작을수록 확대. 월드 끝까지 보이게
 const MODEL_SCALE := 1.3           ## 캐릭터를 판정 크기보다 크게 그린다 (작으면 안 읽힌다)
-const CAMERA_TARGET := Vector3(0, 0, 0.55)   ## 화면 아래 HUD를 피하려고 시선을 살짝 아래로
+const CAMERA_TARGET := Vector3(0, 0, 0.9)    ## 화면 아래 HUD를 피하려고 시선을 살짝 아래로
 const AMBIENT := Color("#4a4266")  ## 그늘 색 (보랏빛 그림자)
 const SUN_COLOR := Color("#fff1dc")
 
@@ -224,14 +224,15 @@ func _sync_projectiles(projectiles: Dictionary) -> void:
 func _make_projectile(kind: int) -> Node3D:
 	var c: Color = Look.SPELL_COLORS.get(kind, Color.WHITE)
 	var root := Node3D.new()
-	var core := MeshKit.add(root, MeshKit.sphere(0.12, 8), Vector3.ZERO, MeshKit.glow_material(c.lightened(0.5)))
+	var core := MeshKit.add(root, MeshKit.sphere(0.13, 8), Vector3.ZERO, MeshKit.glow_material(c.lightened(0.75)))
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var halo := MeshKit.add(root, MeshKit.sphere(0.2, 8), Vector3.ZERO, MeshKit.glow_material(c, 0.55))
+	var halo := MeshKit.add(root, MeshKit.sphere(0.24, 10), Vector3.ZERO, MeshKit.glow_material(c))
 	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	halo.sorting_offset = -1.0
 	var light := OmniLight3D.new()
 	light.light_color = c
-	light.light_energy = 1.2
-	light.omni_range = 2.2
+	light.light_energy = 1.0
+	light.omni_range = 1.6
 	root.add_child(light)
 	return root
 

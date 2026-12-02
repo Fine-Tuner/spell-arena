@@ -36,18 +36,20 @@ func _ready() -> void:
 	var robe := color
 	var dark := color.darkened(0.35)
 
-	_part(_body, MeshKit.cylinder(0.16, 0.30, 0.62), Vector3(0, 0.31, 0), robe)       # 로브
-	_part(_body, MeshKit.cylinder(0.185, 0.2, 0.05), Vector3(0, 0.42, 0), BELT)       # 허리띠
-	_part(_body, MeshKit.sphere(0.2), Vector3(0, 0.78, 0), SKIN)                     # 머리
-	_part(_body, MeshKit.box(Vector3(0.05, 0.08, 0.04)), Vector3(-0.075, 0.8, 0.18), EYE, false)  # 눈
-	_part(_body, MeshKit.box(Vector3(0.05, 0.08, 0.04)), Vector3(0.075, 0.8, 0.18), EYE, false)
-	_part(_body, MeshKit.cylinder(0.31, 0.31, 0.04, 14), Vector3(0, 0.93, 0), dark)  # 모자 챙
-	var hat := _part(_body, MeshKit.cylinder(0.0, 0.21, 0.5), Vector3(0, 1.16, -0.03), dark)  # 모자
-	hat.rotation_degrees.x = -14.0
+	# 머리가 큰 2등신 비율 → 작은 화면에서도 읽힌다
+	_part(_body, MeshKit.cylinder(0.15, 0.28, 0.55), Vector3(0, 0.275, 0), robe)      # 로브
+	_part(_body, MeshKit.cylinder(0.29, 0.3, 0.06), Vector3(0, 0.03, 0), dark)         # 로브 밑단
+	_part(_body, MeshKit.cylinder(0.17, 0.185, 0.05), Vector3(0, 0.36, 0), BELT)      # 허리띠
+	_part(_body, MeshKit.sphere(0.24), Vector3(0, 0.74, 0), SKIN)                     # 머리
+	_part(_body, MeshKit.box(Vector3(0.06, 0.09, 0.04)), Vector3(-0.085, 0.75, 0.215), EYE, false)  # 눈
+	_part(_body, MeshKit.box(Vector3(0.06, 0.09, 0.04)), Vector3(0.085, 0.75, 0.215), EYE, false)
+	_part(_body, MeshKit.cylinder(0.27, 0.27, 0.04, 14), Vector3(0, 0.92, -0.02), dark)  # 모자 챙
+	var hat := _part(_body, MeshKit.cylinder(0.0, 0.2, 0.48), Vector3(0, 1.15, -0.06), dark)  # 모자
+	hat.rotation_degrees.x = -16.0
 
 	# 지팡이 (오른손)
 	_staff = Node3D.new()
-	_staff.position = Vector3(0.27, 0.42, 0.06)
+	_staff.position = Vector3(0.29, 0.36, 0.08)
 	_body.add_child(_staff)
 	_part(_staff, MeshKit.cylinder(0.025, 0.025, 0.9, 6), Vector3(0, 0.2, 0), WOOD)
 	_orb = MeshKit.add(_staff, MeshKit.sphere(0.07, 8), Vector3(0, 0.68, 0), MeshKit.glow_material(color.lightened(0.55)))
