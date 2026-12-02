@@ -12,6 +12,7 @@ const GAME_SCENE := "res://src/game/game.tscn"
 @onready var _title: Label = %Title
 
 var _background: WorldView3D   ## 뒤에서 마법사들이 서성이는 3D 아레나
+var _rooms_box: VBoxContainer  ## 같은 와이파이에서 찾은 방 목록
 var _t := 0.0
 
 
@@ -29,6 +30,16 @@ func _ready() -> void:
 	Net.connect_failed.connect(_on_connect_failed)
 
 	_name.text = Net.player_name
+	_address.text = Net.last_address
+
+	# 같은 와이파이의 방 자동 찾기
+	_rooms_box = VBoxContainer.new()
+	_rooms_box.add_theme_constant_override("separation", 3)
+	%JoinButton.get_parent().add_child(_rooms_box)
+	%JoinButton.get_parent().move_child(_rooms_box, _join_button.get_index() + 1)
+	LanDiscovery.rooms_changed.connect(_refresh_rooms)
+	LanDiscovery.start_listening()
+	_refresh_rooms()
 	var ips := Net.lan_addresses()
 	_my_ip.text = "내 IP: %s" % (", ".join(ips) if not ips.is_empty() else "알 수 없음")
 	_status.text = Net.last_message
@@ -71,7 +82,35 @@ func _join() -> void:
 		_status.text = "접속 실패: %s" % error_string(err)
 		return
 	_set_busy(true)
+	Net.remember_address(address)
 	_status.text = "%s 에 접속하는 중..." % address
+
+
+func _exit_tree() -> void:
+	LanDiscovery.stop_listening()
+
+
+func _refresh_rooms() -> void:
+	for child in _rooms_box.get_children():
+		child.queue_free()
+	var title := Label.new()
+	title.add_theme_font_override("font", Look.FONT_SMALL)
+	title.add_theme_font_size_override("font_size", 9)
+	title.modulate = Color(1, 1, 1, 0.6)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.text = "같은 와이파이의 방" if not LanDiscovery.rooms.is_empty() else "같은 와이파이에서 방을 찾는 중..."
+	_rooms_box.add_child(title)
+	for room_id: String in LanDiscovery.rooms:
+		var room: Dictionary = LanDiscovery.rooms[room_id]
+		var ip: String = room["ip"]
+		var b := Button.new()
+		b.text = "%s의 방 (%d명) 참가" % [room["name"], room["players"]]
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_color_override("font_color", Color("#ffd84d"))
+		b.pressed.connect(func() -> void:
+			_address.text = ip
+			_join())
+		_rooms_box.add_child(b)
 
 
 func _save_name() -> void:

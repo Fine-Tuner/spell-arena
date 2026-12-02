@@ -237,7 +237,7 @@ func _kill(p: PlayerState) -> void:
 	if killer != 0 and killer != p.id and players.has(killer):
 		players[killer].gold += Tuning.GOLD_KILL
 		roster_dirty = true
-	_emit("death", {"id": p.id, "by": killer, "pos": p.position})
+	_emit("death", {"id": p.id, "by": killer, "pos": p.position, "lava": p.in_lava})
 
 
 func _check_round_end() -> void:

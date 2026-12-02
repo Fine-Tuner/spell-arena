@@ -60,6 +60,9 @@ func _ready() -> void:
 		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 		for i in DevArgs.value("bots").to_int():
 			_add_bot()
+		# 같은 와이파이의 메뉴 화면들에 "여기 방 있어요" 알리기
+		LanDiscovery.start_announcing(func() -> Dictionary:
+			return {"name": Net.player_name, "players": _sim.players.size()})
 		if DevArgs.has("shop-test"):  # 화면 확인용: 바로 상점 단계로
 			_sim.start_match()
 			_sim.phase = Tuning.Phase.SHOP
@@ -262,6 +265,7 @@ func _status_line() -> String:
 
 
 func _leave(message: String = "") -> void:
+	LanDiscovery.stop_announcing()
 	Net.last_message = message
 	Net.leave()
 	get_tree().change_scene_to_file(MENU_SCENE)

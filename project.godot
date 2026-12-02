@@ -20,6 +20,7 @@ config/icon="res://icon.svg"
 Controls="*res://src/autoload/controls.gd"
 Settings="*res://src/autoload/settings.gd"
 Sfx="*res://src/autoload/sfx.gd"
+LanDiscovery="*res://src/autoload/lan_discovery.gd"
 Net="*res://src/autoload/net.gd"
 
 [display]

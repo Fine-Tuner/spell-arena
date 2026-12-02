@@ -17,6 +17,8 @@ var last_message := ""
 var player_name := ""
 ## 이 기기의 플랫폼 (Tuning.Platform). 다른 플레이어에게 PC/모바일로 표시된다
 var platform: int = Tuning.Platform.PC
+## 마지막으로 접속한 주소 (메뉴에 미리 채워둔다)
+var last_address := "127.0.0.1"
 
 var _lan_addresses: PackedStringArray = []
 
@@ -30,8 +32,18 @@ func _ready() -> void:
 
 func set_player_name(raw: String) -> void:
 	player_name = clean_name(raw, randi())
+	_save_profile()
+
+
+func remember_address(address: String) -> void:
+	last_address = address
+	_save_profile()
+
+
+func _save_profile() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("profile", "name", player_name)
+	cfg.set_value("profile", "last_address", last_address)
 	cfg.save(PROFILE_PATH)
 
 
@@ -45,6 +57,7 @@ func _load_profile() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(PROFILE_PATH) == OK:
 		player_name = cfg.get_value("profile", "name", "")
+		last_address = cfg.get_value("profile", "last_address", "127.0.0.1")
 	if DevArgs.value("name") != "":
 		player_name = DevArgs.value("name")
 	if player_name == "":
