@@ -30,5 +30,19 @@ static func value(key: String) -> String:
 	return ""
 
 
+## --screenshot=경로 가 있으면 delay초 뒤 화면을 저장 (quit_after면 그 뒤 종료)
+static func maybe_screenshot(node: Node, quit_after: bool) -> void:
+	var path := value("screenshot")
+	if path == "":
+		return
+	var delay := value("shot-delay").to_float()
+	node.get_tree().create_timer(delay if delay > 0.0 else 2.0).timeout.connect(func() -> void:
+		var err := node.get_viewport().get_texture().get_image().save_png(path)
+		print("[SHOT] %s (%s)" % [path, error_string(err)])
+		if quit_after:
+			node.get_tree().quit()
+	)
+
+
 static func _all() -> PackedStringArray:
 	return OS.get_cmdline_args() + OS.get_cmdline_user_args()

@@ -33,6 +33,7 @@ var _models := {}          ## {id: WizardModel}
 var _projectile_nodes := {}   ## {id: Node3D}
 var _frame := {}
 var _shake := 0.0
+var show_tags := true      ## 이름·체력바 표시 (메뉴 배경에서는 끈다)
 
 
 static func to3d(p: Vector2, height: float = 0.0) -> Vector3:

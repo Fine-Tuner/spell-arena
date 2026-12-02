@@ -25,6 +25,8 @@ var _board: Label
 var _feed: Label
 var _announce: Label
 var _hint: Label
+var _controls: Label
+var _mobile := false
 var _start_button: Button
 var _bot_buttons: HBoxContainer
 var _spell_bar: SpellBar
@@ -64,6 +66,16 @@ func _ready() -> void:
 	_hint.offset_right = 200
 	_hint.offset_top = -70
 	_hint.offset_bottom = -56
+
+	# 왼쪽 아래: 조작법 (대기실에서만)
+	_controls = _label(FONT_SMALL)
+	_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_controls.offset_left = 4
+	_controls.offset_top = -40
+	_controls.offset_right = 200
+	_controls.offset_bottom = -4
+	_controls.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_controls.modulate = Color(1, 1, 1, 0.75)
 
 	_start_button = Button.new()
 	_start_button.text = "경기 시작 (Enter)"
@@ -118,6 +130,7 @@ func _ready() -> void:
 ## 모바일: 스킬 칸 숨기고 체력바만 (스킬은 터치 버튼으로)
 func set_mobile(mobile: bool) -> void:
 	_spell_bar.show_slots = not mobile
+	_mobile = mobile
 	_start_button.text = "경기 시작" if mobile else "경기 시작 (Enter)"
 
 
@@ -139,6 +152,11 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 	var phase: int = frame.get("ph", Tuning.Phase.WARMUP)
 	_start_button.visible = is_host and phase == Tuning.Phase.WARMUP
 	_bot_buttons.visible = _start_button.visible
+	if phase == Tuning.Phase.WARMUP:
+		_controls.text = "왼쪽 화면: 이동\n오른쪽 버튼: 스킬 (끌어서 조준)" if _mobile \
+			else "우클릭·WASD  이동\nQ E R F Space  스킬\nEsc  나가기"
+	else:
+		_controls.text = ""
 	_start_button.disabled = roster.size() < Tuning.MIN_PLAYERS_TO_START
 	_phase.text = _phase_text(frame, roster, is_host)
 	_board.text = _board_text(roster, me)

@@ -42,6 +42,8 @@ func _draw() -> void:
 	for e in _effects:
 		_draw_effect(e)
 	_draw_aim()
+	if not view.show_tags:
+		return
 	var players: Dictionary = _frame.get("p", {})
 	for id: int in players:
 		var p: Dictionary = players[id]

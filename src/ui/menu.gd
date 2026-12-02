@@ -9,9 +9,20 @@ const GAME_SCENE := "res://src/game/game.tscn"
 @onready var _join_button: Button = %JoinButton
 @onready var _status: Label = %Status
 @onready var _my_ip: Label = %MyIp
+@onready var _title: Label = %Title
+
+var _background: WorldView3D   ## 뒤에서 마법사들이 서성이는 3D 아레나
+var _t := 0.0
 
 
 func _ready() -> void:
+	_background = WorldView3D.new()
+	_background.show_tags = false
+	add_child(_background)
+	move_child(_background, 0)
+	_title.add_theme_font_override("font", Look.FONT_BOLD)
+	_title.add_theme_font_size_override("font_size", 22)
+	_title.add_theme_color_override("font_color", Color("#ffd84d"))
 	_host_button.pressed.connect(_host)
 	_join_button.pressed.connect(_join)
 	Net.connected.connect(_on_connected)
@@ -24,6 +35,23 @@ func _ready() -> void:
 	Net.last_message = ""
 
 	_run_dev_args.call_deferred()
+
+
+## 메뉴 배경: 마법사 셋이 마주 보고 서성이다 가끔 지팡이를 휘두른다
+func _process(delta: float) -> void:
+	_t += delta
+	var c := Tuning.ARENA_CENTER
+	var spots := [c + Vector2(40, 30), c + Vector2(125, 45), c + Vector2(90, -40)]
+	var players := {}
+	var roster := {}
+	for i in spots.size():
+		var pos: Vector2 = spots[i] + Vector2(sin(_t * 0.6 + i * 2.0), cos(_t * 0.5 + i)) * 6.0
+		var to_center := (c - pos).angle() + sin(_t * 0.8 + i * 1.7) * 0.5
+		var casting := fmod(_t + i * 1.3, 4.0) < 0.25
+		players[i + 1] = {"pos": pos, "f": to_center, "fl": PlayerState.FLAG_ALIVE, "hp": 100.0, "ct": 0.2 if casting else 0.0, "cd": [], "w": 0}
+		roster[i + 1] = {"slot": i}
+	var frame := {"t": 0, "ph": Tuning.Phase.WARMUP, "ar": Tuning.ARENA_RADIUS, "aw": false, "p": players, "j": {}}
+	_background.render(frame, roster, 0, delta)
 
 
 func _host() -> void:
@@ -71,3 +99,5 @@ func _run_dev_args() -> void:
 	elif DevArgs.value("join") != "":
 		_address.text = DevArgs.value("join")
 		_join()
+	else:
+		DevArgs.maybe_screenshot(self, true)  # 메뉴 화면 확인용
