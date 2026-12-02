@@ -13,6 +13,8 @@ class_name DevArgs
 ##   --touch-demo         (--mobile과 함께) 가짜 터치로 조이스틱·스킬 조준을 띄움 (스크린샷 확인용)
 ##   --view2d             3D 대신 임시 2D 화면으로 (규칙 디버깅용)
 ##   --fx-demo            1초 뒤 모든 연출을 한 번에 터뜨림 (스크린샷으로 효과 확인)
+##   --menu-demo          0.5초 뒤 게임 중 메뉴를 연다 (스크린샷 확인용)
+##   --log-events         라운드·사망·구매 등 주요 이벤트를 콘솔에 출력
 ##   --screenshot=경로    화면을 PNG로 저장 (--shot-delay=초, 기본 2초)
 ##
 ## 예) godot --headless --path . -- --host --bot --test-seconds=5

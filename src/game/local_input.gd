@@ -5,7 +5,7 @@ extends Node
 
 signal move_ordered(world_pos: Vector2)   ## 우클릭 이동 → 화면에 표시용
 signal start_requested
-signal leave_requested
+signal leave_requested   ## Esc (게임 중 메뉴 열기)
 
 const SPELL_ACTIONS := {
 	"spell_fireball": Tuning.Spell.FIREBALL,

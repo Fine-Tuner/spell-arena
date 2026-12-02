@@ -34,6 +34,7 @@ var _pending_events: Array[Dictionary] = []   ## 화면 시점이 따라잡으�
 # ── 테스트용 ──
 var _bot_brain: BotBrain = BotBrain.new() if DevArgs.has("bot") else null
 var _autostart := DevArgs.has("autostart")   ## 2명이 모이면 바로 경기 시작
+var _log_events := DevArgs.has("log-events")   ## 주요 이벤트를 콘솔에 출력
 var _last_frame := {}
 
 
@@ -44,7 +45,8 @@ func _ready() -> void:
 	_input.view = _view
 	_input.move_ordered.connect(_view.show_move_marker)
 	_input.start_requested.connect(_on_start_requested)
-	_input.leave_requested.connect(_leave)
+	_input.leave_requested.connect(_hud.toggle_menu)  # Esc → 메뉴 (바로 나가지 않게)
+	_hud.leave_requested.connect(_leave)
 	_hud.start_requested.connect(_on_start_requested)
 	_hud.add_bot_requested.connect(_add_bot)
 	_hud.buy_requested.connect(_on_buy_requested)
@@ -244,6 +246,10 @@ func _current_frame(delta: float) -> Dictionary:
 
 
 func _play_event(ev: Dictionary) -> void:
+	if _log_events and ev["type"] in ["round_start", "fight", "round_end", "death", "match_end", "match_abort", "shrink", "buy"]:
+		var info := ev.duplicate()
+		info.erase("t")
+		print("[EVENT t=%d] %s" % [ev["t"], info])
 	_view.play_event(ev)
 	_hud.on_event(ev, _roster, multiplayer.get_unique_id())
 
@@ -268,6 +274,8 @@ func _setup_test_mode() -> void:
 	if shot != "":
 		var delay := DevArgs.value("shot-delay").to_float()
 		get_tree().create_timer(delay if delay > 0.0 else 2.0).timeout.connect(_save_screenshot.bind(shot))
+	if DevArgs.has("menu-demo"):
+		get_tree().create_timer(0.5).timeout.connect(_hud.toggle_menu)
 	if DevArgs.has("fx-demo"):
 		get_tree().create_timer(1.0).timeout.connect(_fx_demo)
 	if DevArgs.has("touch-demo") and _touch:

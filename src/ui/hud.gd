@@ -13,6 +13,7 @@ signal start_requested
 signal add_bot_requested
 signal remove_bot_requested
 signal buy_requested(spell: int)
+signal leave_requested
 
 const FONT_SMALL := 9
 const FONT_NORMAL := 11
@@ -31,6 +32,8 @@ var _start_button: Button
 var _bot_buttons: HBoxContainer
 var _spell_bar: SpellBar
 var _shop: ShopPanel
+var _pause: PauseMenu
+var _menu_button: Button
 
 var _feed_lines: Array[Dictionary] = []   ## {text, age}
 var _announce_age := 99.0
@@ -46,7 +49,7 @@ func _ready() -> void:
 	_status.modulate = Color(1, 1, 1, 0.7)
 	_phase = _top_label(FONT_NORMAL, HORIZONTAL_ALIGNMENT_CENTER, 3)
 	_board = _top_label(FONT_SMALL, HORIZONTAL_ALIGNMENT_RIGHT, 3)
-	_feed = _top_label(FONT_SMALL, HORIZONTAL_ALIGNMENT_LEFT, 16)
+	_feed = _top_label(FONT_SMALL, HORIZONTAL_ALIGNMENT_LEFT, 34)
 
 	_announce = _label(FONT_BIG)
 	_announce.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -118,6 +121,18 @@ func _ready() -> void:
 	_spell_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_spell_bar)
 
+	# 화면 위 가운데 아래쪽 작은 "메뉴" 버튼 (모바일은 Esc가 없으니까)
+	_menu_button = Button.new()
+	_menu_button.text = "메뉴"
+	_menu_button.focus_mode = Control.FOCUS_NONE
+	_menu_button.add_theme_font_override("font", Look.FONT_SMALL)
+	_menu_button.add_theme_font_size_override("font_size", 9)
+	_menu_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_menu_button.offset_left = 4
+	_menu_button.offset_top = 14
+	_menu_button.pressed.connect(toggle_menu)
+	add_child(_menu_button)
+
 	_shop = ShopPanel.new()
 	_shop.visible = false
 	_shop.buy_requested.connect(func(spell: int) -> void: buy_requested.emit(spell))
@@ -126,8 +141,19 @@ func _ready() -> void:
 	_shop.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_shop.grow_vertical = Control.GROW_DIRECTION_BOTH
 
+	_pause = PauseMenu.new()
+	_pause.leave_requested.connect(func() -> void: leave_requested.emit())
+	add_child(_pause)
+	_pause.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_pause.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_pause.grow_vertical = Control.GROW_DIRECTION_BOTH
+
 
 ## 모바일: 스킬 칸 숨기고 체력바만 (스킬은 터치 버튼으로)
+func toggle_menu() -> void:
+	_pause.toggle()
+
+
 func set_mobile(mobile: bool) -> void:
 	_spell_bar.show_slots = not mobile
 	_mobile = mobile

@@ -18,6 +18,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 Controls="*res://src/autoload/controls.gd"
+Settings="*res://src/autoload/settings.gd"
 Net="*res://src/autoload/net.gd"
 
 [display]
