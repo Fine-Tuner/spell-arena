@@ -1,0 +1,21 @@
+; Godot 공식 WebRTC 확장 (godotengine/webrtc-native 1.2.2, MIT) — 맥·윈도우·리눅스·iOS 앱에서 WebRTC를 쓰기 위해 필요.
+; 웹 버전은 브라우저에 WebRTC가 내장되어 있어서 이 확장을 쓰지 않는다 (exclude_tags = web).
+; 용량을 줄이려고 지금 쓰는 플랫폼 라이브러리만 넣었다. 다른 플랫폼은 원본 릴리스에서 추가.
+[configuration]
+
+entry_symbol = "webrtc_extension_init"
+compatibility_minimum = 4.3
+
+exclude_tags = ["web", "no-webrtc"]
+
+[libraries]
+
+linux.debug.x86_64 = "lib/libwebrtc_native.linux.template_debug.x86_64.so"
+macos.debug = "lib/libwebrtc_native.macos.template_debug.universal.framework"
+windows.debug.x86_64 = "lib/libwebrtc_native.windows.template_debug.x86_64.dll"
+ios.debug.arm64 = "lib/libwebrtc_native.ios.template_debug.arm64.dylib"
+
+linux.release.x86_64 = "lib/libwebrtc_native.linux.template_release.x86_64.so"
+macos.release = "lib/libwebrtc_native.macos.template_release.universal.framework"
+windows.release.x86_64 = "lib/libwebrtc_native.windows.template_release.x86_64.dll"
+ios.release.arm64 = "lib/libwebrtc_native.ios.template_release.arm64.dylib"
