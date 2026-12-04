@@ -1,4 +1,4 @@
-# Spell Arena (가제)
+# Spell Arena
 
 줄어드는 용암 아레나에서 마법사들이 스킬로 서로를 밀쳐 떨어뜨리는 2~6인 실시간 온라인 대전.
 3D를 도트처럼 렌더링하는 그래픽, PC + 모바일 지원. 레포: https://github.com/Fine-Tuner/spell-arena (공개)
