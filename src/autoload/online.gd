@@ -13,7 +13,7 @@ signal room_failed(message: String)
 signal room_closed
 
 ## 배포한 로비 주소. 로컬 테스트는 --lobby=ws://127.0.0.1:8787/ws
-const DEFAULT_LOBBY_URL := "wss://spell-arena-lobby.workers.dev/ws"
+const DEFAULT_LOBBY_URL := "wss://spell-arena-lobby.fine-tuner.workers.dev/ws"
 ## 채널: 0번(기본) + 1번(입력) + 2번(스냅샷) — game.gd의 @rpc 채널 번호와 맞아야 한다
 const EXTRA_CHANNELS := [MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED]
 const CONNECT_TIMEOUT := 12.0
