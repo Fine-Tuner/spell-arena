@@ -252,7 +252,7 @@ func _phase_text(frame: Dictionary, roster: Dictionary, is_host: bool) -> String
 				if Net.mode() == "online" and is_host:
 					return "방 코드 %s · 친구에게 알려주거나 봇을 추가하세요" % Online.room_code
 				return "대기실 · 봇을 추가해서 연습하세요 (스킬 연습 가능)"
-			return "대기실 · Enter로 경기 시작" if is_host else "대기실 · 호스트가 시작하길 기다리는 중"
+			return "대기실 · Enter로 경기 시작" if is_host else "대기실 · 방장이 시작하길 기다리는 중"
 		Tuning.Phase.COUNTDOWN:
 			return "라운드 %d" % round_no
 		Tuning.Phase.FIGHT:

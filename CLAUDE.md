@@ -59,6 +59,8 @@
 - 빌드: `godot --headless --path . --export-release "Windows Desktop" build/windows/SpellArena.exe` / `"macOS" build/macos/SpellArena.zip`
   (내보내기 템플릿 4.7.2는 ~/Library/Application Support/Godot/export_templates/4.7.2.stable 에 설치됨)
 - 배포: GitHub Release `v0.1.0-proto`에 zip 업로드 (`gh release upload ... --clobber`)
+- 웹 배포: `tools/deploy_web.sh` → https://fine-tuner.github.io/spell-arena/ (gh-pages 브랜치)
+- 로비 서버 배포: `cd server/lobby && npx wrangler deploy` → https://spell-arena-lobby.fine-tuner.workers.dev (유저 Cloudflare 계정, 무료 플랜)
 
 ## 구조 (주요 파일)
 - `src/game/sim.gd` 규칙 전부 (호스트 전용) · `game.gd` 네트워크·흐름 · `snapshot_buffer.gd` 보간

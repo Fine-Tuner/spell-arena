@@ -3,7 +3,7 @@
 > 진행 상황의 기준 문서. 작업 순서: **항목 하나 구현 → 테스트 → 여기 체크 + 로그 → 커밋 & push**.
 > 무엇을 만드는지는 [spec.md](spec.md) 참고. 컨텍스트가 끊겨도 이 문서만 보면 다음 할 일을 알 수 있어야 한다.
 
-**현재 작업:** M7-5 (유저 Cloudflare 로그인 대기)
+**현재 작업:** 유저 온라인 플레이 피드백 대기 (다음 후보: M7-6 TURN, 방장 이어받기)
 
 ## M0 기반
 - [x] M0-1 Godot 프로젝트 + 네트워크 이동 (ENet, 스냅샷 보간, WASD/우클릭)
@@ -60,7 +60,7 @@
 - [x] M7-2 게임 쪽 WebRTC 연결: Online 오토로드(로비 웹소켓 + WebRTCMultiplayerPeer), 네이티브용 webrtc-native 확장, 혼자 연습(오프라인)
 - [x] M7-3 온라인 로비 화면: 빠른 시작 / 방 만들기 / 방 목록 / 코드로 참가 / 혼자 연습, 게임 중 방 코드 표시
 - [x] M7-4 웹 버전 빌드 + GitHub Pages 배포 → https://fine-tuner.github.io/spell-arena/
-- [ ] M7-5 로비 서버 실제 배포 (유저 Cloudflare 계정 로그인 필요) + 인터넷 대전 확인
+- [x] M7-5 로비 서버 실제 배포 → wss://spell-arena-lobby.fine-tuner.workers.dev/ws + 인터넷 대전 확인
 - [ ] M7-6 TURN 중계 (휴대폰 데이터 등 직접 연결이 막힌 네트워크 대비)
 - 나중: 방장 이어받기(방장이 나가도 방 유지)
 
@@ -80,7 +80,6 @@
 ## 결정 필요 (유저 확인 대기)
 | # | 질문 | 현재 기본값 |
 |---|---|---|
-| Q5 | Cloudflare 무료 계정 (로비 서버 배포용) | 유저가 가입 후 `npx wrangler login` 한 번 |
 
 ## 결정 로그
 - 2026-11-30 엔진 Godot 4.7, 호스트 권한 네트워크, 640×360 기준 해상도
@@ -123,5 +122,6 @@
 - M7-2 Online 오토로드: 로비 웹소켓 + WebRTCMultiplayerPeer(방장 server / 참가자 client, 채널 1·2 = 비신뢰 순서). 참가자가 offer, 방장은 answer. 12초 안에 연결 안 되면 실패 안내. 핑은 RPC 왕복으로 측정(연결 방식 무관). 혼자 연습 = OfflineMultiplayerPeer. 로컬 로비로 헤드리스 2인 온라인 경기 확인 (`--lobby=ws://127.0.0.1:8787/ws --online-host / --online-quick`)
 - M7-3 로비 화면: 빠른 시작(노란색) / 방 만들기 / 방 코드 4글자로 참가 / 혼자 연습(봇) / 열린 방 목록(3초마다 갱신, 인원·대기 중·경기 중, 꽉 찬 방은 비활성). IP 입력칸 제거(개발 옵션으로만). 방장 대기실 안내에 방 코드 표시
 - M7-4 웹: 내보내기 설정(스레드 없음 → 특수 헤더 불필요, 모바일 텍스처 포함, WebRTC 확장 제외), 엔진 37.7MB+데이터 3.5MB. 웹·모바일은 비정수 확대(정수 확대는 검은 여백). `?lobby=` 주소로 로비 바꾸기. 브라우저(웹) ↔ 맥 앱 방장 WebRTC 혼합 대전 확인(로컬 로비, ping 8ms). `tools/deploy_web.sh`로 gh-pages 배포
+- M7-5 배포: Cloudflare 계정(유저) + workers.dev 하위 도메인 fine-tuner(유저 선택) → `npx wrangler deploy` (server/lobby). 실서버 로비 테스트 15개 통과, 게임 2개 실서버 경유 대전, 내보낸 맥 앱 온라인 참가, GitHub Pages 웹 ↔ 맥 방장 대전(ping 17ms) 확인. 윈도우 zip에 WebRTC dll 포함, 안내 파일은 영문 이름(HOW-TO-PLAY.txt)으로. 릴리스 "프로토타입 0.2 (온라인 대전)"
 - M6-3 방 자동 찾기: 호스트가 1초마다 UDP 브로드캐스트(포트 24681)로 알림 → 메뉴에 "OO의 방 (N명) 참가" 버튼. 맥은 255.255.255.255가 막혀서 대역 브로드캐스트(예: 192.168.0.255)도 함께 보냄. 방 id로 중복 제거
   - 빌드 명령: `godot --headless --path . --export-release "Windows Desktop" build/windows/SpellArena.exe` / `"macOS" build/macos/SpellArena.zip`
