@@ -26,6 +26,12 @@ var _curr_frame := {}
 var _outbox: Array[Dictionary] = []      ## 다음 스냅샷과 함께 보낼 이벤트
 var _bots: Dictionary[int, BotBrain] = {}   ## 연습용 봇 (id는 음수라 실제 플레이어와 겹치지 않는다)
 var _next_bot_id := -1
+var _room_update_timer := 0.0                ## 로비의 방 목록에 인원·상태를 알리는 주기
+
+# ── 공통 ──
+var _ping_ms := -1                            ## 클라이언트: 방장까지 왕복 시간
+var _ping_timer := 0.0
+var _leaving := false
 
 # ── 클라이언트 전용 ──
 var _buffer := SnapshotBuffer.new()
@@ -64,16 +70,18 @@ func _ready() -> void:
 		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 		for i in DevArgs.value("bots").to_int():
 			_add_bot()
-		# 같은 와이파이의 메뉴 화면들에 "여기 방 있어요" 알리기
-		LanDiscovery.start_announcing(func() -> Dictionary:
-			return {"name": Net.player_name, "players": _sim.players.size()})
+		# (개발용 IP 접속일 때만) 같은 와이파이의 메뉴 화면들에 "여기 방 있어요" 알리기
+		if Net.mode() == "lan":
+			LanDiscovery.start_announcing(func() -> Dictionary:
+				return {"name": Net.player_name, "players": _sim.players.size()})
 		if DevArgs.has("shop-test"):  # 화면 확인용: 바로 상점 단계로
 			_sim.start_match()
 			_sim.phase = Tuning.Phase.SHOP
 			_sim.phase_time = 60.0
 			_sim.players[multiplayer.get_unique_id()].gold = 30
 	else:
-		multiplayer.server_disconnected.connect(_leave.bind("호스트와 연결이 끊어졌어요."))
+		multiplayer.server_disconnected.connect(_leave.bind("방장과 연결이 끊어졌어요."))
+		Online.room_closed.connect(_leave.bind("방장이 방을 닫았어요."))
 		# 씬 로딩이 끝났다고 호스트에게 알린다. 그 전에 RPC가 오면 받을 노드가 없어서 오류가 난다.
 		_client_ready.rpc_id(1, Net.player_name, Net.platform)
 	_setup_test_mode()
@@ -88,6 +96,10 @@ func _physics_process(delta: float) -> void:
 	if multiplayer.is_server():
 		_host_tick(delta)
 	else:
+		_ping_timer -= delta
+		if _ping_timer <= 0.0:
+			_ping_timer = 1.0
+			_ping.rpc_id(1, Time.get_ticks_msec())
 		_input.state.seq += 1
 		if _predictor:
 			var acting := _latest_phase == Tuning.Phase.WARMUP or _latest_phase == Tuning.Phase.FIGHT
@@ -147,6 +159,11 @@ func _host_tick(delta: float) -> void:
 		_roster = _sim.roster()
 		for peer_id in _ready_peers:
 			_receive_roster.rpc_id(peer_id, _roster)
+
+	_room_update_timer -= delta
+	if _room_update_timer <= 0.0:
+		_room_update_timer = 2.0
+		Online.update_room(_sim.players.size() - _bots.size(), _sim.phase != Tuning.Phase.WARMUP)
 
 	if _sim.tick % Tuning.SNAPSHOT_EVERY_TICKS == 0:
 		var events := _outbox.duplicate()
@@ -217,6 +234,18 @@ func _client_ready(player_name: String, platform: int) -> void:
 	_ready_peers.append(id)
 	var safe_platform := Tuning.Platform.MOBILE if platform == Tuning.Platform.MOBILE else Tuning.Platform.PC
 	_sim.add_player(id, Net.clean_name(player_name, id), safe_platform)
+
+
+## 왕복 시간 재기: 클라이언트 → 방장 → 클라이언트 (연결 방식과 상관없이 동작)
+@rpc("any_peer", "call_remote", "unreliable")
+func _ping(sent_ms: int) -> void:
+	if multiplayer.is_server():
+		_pong.rpc_id(multiplayer.get_remote_sender_id(), sent_ms)
+
+
+@rpc("authority", "call_remote", "unreliable")
+func _pong(sent_ms: int) -> void:
+	_ping_ms = Time.get_ticks_msec() - sent_ms
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -299,12 +328,19 @@ func _play_event(ev: Dictionary) -> void:
 
 
 func _status_line() -> String:
-	if multiplayer.is_server():
-		return "HOST · 내 IP %s" % ", ".join(Net.lan_addresses())
-	return "CLIENT · ping %dms" % Net.ping_ms()
+	match Net.mode():
+		"online":
+			var code := "방 코드 %s" % Online.room_code
+			return code if multiplayer.is_server() else "%s · ping %dms" % [code, _ping_ms]
+		"lan":
+			return "HOST · 내 IP %s" % ", ".join(Net.lan_addresses()) if multiplayer.is_server() else "CLIENT · ping %dms" % _ping_ms
+	return "혼자 연습"
 
 
 func _leave(message: String = "") -> void:
+	if _leaving:
+		return
+	_leaving = true
 	LanDiscovery.stop_announcing()
 	Net.last_message = message
 	Net.leave()

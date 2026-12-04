@@ -15,6 +15,7 @@
 //     quick {name}               빠른 시작: 자리 있는 방에 참가, 없으면 quick_none
 //     signal {to, data}          같은 방의 상대에게 WebRTC 연결 정보 전달
 //     update {players, playing}  (방장) 인원·진행 상태 갱신
+//     leave                      방에서 나가기 (웹소켓은 유지 → 로비 화면으로)
 //   서버 → 클라이언트
 //     rooms {rooms}              방 목록
 //     hosted {code, id, ice}     방을 만들었음
@@ -90,6 +91,9 @@ export class Lobby {
 				if (target) send(target, { t: "signal", from: me.id, data: msg.data });
 				break;
 			}
+			case "leave":
+				this.leave(ws);
+				break;
 			case "update": {
 				if (!me.host) return;
 				me.room.players = clampInt(msg.players, 1, MAX_PLAYERS);

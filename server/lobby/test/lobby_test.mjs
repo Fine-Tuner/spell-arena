@@ -72,9 +72,13 @@ const q = await third.next("joined");
 check(q.code === hosted.code && q.id === 3, "빠른 시작 → 자리 있는 방에 참가");
 await host.next("peer_joined");
 
-third.ws.close();
+third.send({ t: "leave" });
 const left = await host.next("peer_left");
-check(left.id === 3, "참가자가 나가면 방장에게 알림");
+check(left.id === 3, "참가자가 leave 하면 방장에게 알림 (웹소켓은 유지)");
+third.send({ t: "list" });
+const stillOpen = await third.next("rooms");
+check(!!stillOpen, "나간 뒤에도 로비 웹소켓은 살아 있음");
+third.ws.close();
 
 guest.send({ t: "join", code: "QQQQ", name: "x" });
 const err = await guest.next("error");

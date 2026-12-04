@@ -27,6 +27,8 @@ var _room_id := ""
 ## 호스트: 방 알리기 시작. provider()는 {"name":..., "players":...}를 돌려준다
 func start_announcing(provider: Callable) -> void:
 	stop_announcing()
+	if OS.has_feature("web"):
+		return  # 브라우저는 UDP를 못 쓴다
 	_info_provider = provider
 	_announcer = PacketPeerUDP.new()
 	_announcer.set_broadcast_enabled(true)
@@ -54,6 +56,8 @@ func stop_announcing() -> void:
 ## 메뉴: 방 찾기 시작
 func start_listening() -> void:
 	stop_listening()
+	if OS.has_feature("web"):
+		return
 	_listener = PacketPeerUDP.new()
 	if _listener.bind(PORT) != OK:
 		_listener = null  # 같은 컴퓨터에서 이미 다른 창이 듣고 있으면 실패할 수 있다 (괜찮음)

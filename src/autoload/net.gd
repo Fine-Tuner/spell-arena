@@ -90,20 +90,24 @@ func join(address: String, port: int = DEFAULT_PORT) -> Error:
 	return err
 
 
+## 혼자 연습: 네트워크 없이 내가 방장(판정)인 상태로 시작 (봇과 플레이)
+func start_offline() -> void:
+	leave()
+
+
 func leave() -> void:
+	Online.leave_room()
 	multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 
 
-## 클라이언트 → 호스트 왕복 시간(ms). ENet 전용이라 Steam으로 바꾸면 여기만 고친다.
-func ping_ms() -> int:
-	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
-	if peer == null or multiplayer.is_server():
-		return -1
-	var host_peer := peer.get_peer(1)
-	if host_peer == null:
-		return -1
-	return int(host_peer.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME))
+## 지금 연결 방식: "online" (WebRTC 방) / "lan" (ENet, 개발·테스트용) / "offline" (혼자 연습)
+func mode() -> String:
+	if Online.in_room:
+		return "online"
+	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+		return "lan"
+	return "offline"
 
 
 ## 같은 공유기 안에서 접속할 때 쓰는 내 IP (192.168.x.x 등)

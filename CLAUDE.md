@@ -24,7 +24,7 @@
 | 렌더러 | Compatibility (PC·모바일·웹 호환) |
 | 로직 좌표 | 시뮬레이션은 2D(x, y). 3D 화면에서는 (x, 0, y) |
 | 네트워크 | 호스트 권한. 입력 → 호스트 60Hz 시뮬 → 30Hz 스냅샷 → 클라이언트 보간 |
-| 전송 계층 | ENet (IP 직접). `src/autoload/net.gd`만 바꾸면 교체 가능. 같은 와이파이 방 찾기는 UDP 브로드캐스트(24681) |
+| 전송 계층 | 온라인: WebRTC 직접 연결 (`src/autoload/online.gd`) + Cloudflare 무료 로비(`server/lobby`, 연결 소개만). 혼자 연습: OfflineMultiplayerPeer. ENet(IP 직접)은 개발·헤드리스 테스트용으로 유지 |
 
 ## 네트워크 규칙
 - 판정은 호스트만 한다. 클라이언트는 입력을 보내고 그리기만 한다
@@ -34,6 +34,8 @@
 - 클라이언트는 자기 캐릭터 이동만 예측한다 (`own_predictor.gd`): 입력 seq ↔ 스냅샷 is/kv로 되감기+재적용. 이동 규칙을 바꾸면 PlayerState.step_movement 하나만 고치면 양쪽에 같이 적용된다
 
 ## 테스트
+- 로비 서버: `cd server/lobby && npx wrangler dev --port 8787` 후 `node test/lobby_test.mjs`
+- 온라인 2인(로컬 로비): `godot --headless --path . -- --lobby=ws://127.0.0.1:8787/ws --online-host --bot --test-seconds=10` & 다른 창에서 `--online-quick --bot`
 - 로직 테스트: `godot --headless --path . -s tests/run_tests.gd` (새 class_name 파일을 만들었으면 먼저 `godot --headless --path . --import`)
 - 고속 봇 경기: `godot --headless --fixed-fps 60 --path . -- --host --bot --bots=3 --autostart --log-events --test-seconds=600` → 10분을 몇 초에 시뮬레이션
 - 2인 네트워크 테스트 (스크립트 오류 + 동기화):

@@ -3,7 +3,7 @@
 > 진행 상황의 기준 문서. 작업 순서: **항목 하나 구현 → 테스트 → 여기 체크 + 로그 → 커밋 & push**.
 > 무엇을 만드는지는 [spec.md](spec.md) 참고. 컨텍스트가 끊겨도 이 문서만 보면 다음 할 일을 알 수 있어야 한다.
 
-**현재 작업:** M7-2
+**현재 작업:** M7-3
 
 ## M0 기반
 - [x] M0-1 Godot 프로젝트 + 네트워크 이동 (ENet, 스냅샷 보간, WASD/우클릭)
@@ -57,7 +57,7 @@
 ## M7 완전 온라인화 (스팀 없이 인터넷 공개, 무료)
 구조: 방장 기기가 판정(지금 그대로) + 플레이어끼리 WebRTC 직접 연결 + Cloudflare 무료 로비 서버(방 목록·코드·연결 소개만) + 웹 버전은 GitHub Pages
 - [x] M7-1 로비(시그널링) 서버: Cloudflare Worker + Durable Object(휴면 API), 방 만들기·목록·코드 참가·빠른 시작·연결 정보 전달·방장 갱신·나가기 처리. 로컬 테스트 14개 (`server/lobby`)
-- [ ] M7-2 게임 쪽 WebRTC 연결: Online 오토로드(로비 웹소켓 + WebRTCMultiplayerPeer), 네이티브용 webrtc-native 확장, 혼자 연습(오프라인)
+- [x] M7-2 게임 쪽 WebRTC 연결: Online 오토로드(로비 웹소켓 + WebRTCMultiplayerPeer), 네이티브용 webrtc-native 확장, 혼자 연습(오프라인)
 - [ ] M7-3 온라인 로비 화면: 빠른 시작 / 방 만들기 / 방 목록 / 코드로 참가 / 혼자 연습, 게임 중 방 코드 표시
 - [ ] M7-4 웹 버전 빌드 + GitHub Pages 배포
 - [ ] M7-5 로비 서버 실제 배포 (유저 Cloudflare 계정 로그인 필요) + 인터넷 대전 확인
@@ -120,5 +120,6 @@
   - 주의: 소리는 직접 들어보지 못했다 (Claude는 소리를 못 들음). 유저 확인 필요
 - 밸런스 확인: 봇 30분 경기에서 사망 87회 중 57회(66%)가 용암, 라운드 평균 42초(19~82초) → "밀어서 빠뜨리기"가 주된 승리 방식으로 유지됨. 사망 이벤트에 lava 여부 추가
 - M6-5 예측: 입력에 번호(seq)를 붙이고 호스트가 "어디까지 반영했는지(is)"와 넉백 속도(kv)를 스냅샷에 담음 → OwnPredictor가 같은 이동 코드로 미리 움직이고 보정. 테스트 2개(걷기 = 호스트와 오차 0.5 미만, 넉백 수렴·화면 튐 12픽셀 미만). 실측: 반응 즉시, 프레임 이동 떨림 σ 0.15px. `--no-predict`로 끌 수 있음
+- M7-2 Online 오토로드: 로비 웹소켓 + WebRTCMultiplayerPeer(방장 server / 참가자 client, 채널 1·2 = 비신뢰 순서). 참가자가 offer, 방장은 answer. 12초 안에 연결 안 되면 실패 안내. 핑은 RPC 왕복으로 측정(연결 방식 무관). 혼자 연습 = OfflineMultiplayerPeer. 로컬 로비로 헤드리스 2인 온라인 경기 확인 (`--lobby=ws://127.0.0.1:8787/ws --online-host / --online-quick`)
 - M6-3 방 자동 찾기: 호스트가 1초마다 UDP 브로드캐스트(포트 24681)로 알림 → 메뉴에 "OO의 방 (N명) 참가" 버튼. 맥은 255.255.255.255가 막혀서 대역 브로드캐스트(예: 192.168.0.255)도 함께 보냄. 방 id로 중복 제거
   - 빌드 명령: `godot --headless --path . --export-release "Windows Desktop" build/windows/SpellArena.exe` / `"macOS" build/macos/SpellArena.zip`

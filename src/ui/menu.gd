@@ -28,6 +28,8 @@ func _ready() -> void:
 	_join_button.pressed.connect(_join)
 	Net.connected.connect(_on_connected)
 	Net.connect_failed.connect(_on_connect_failed)
+	Online.room_ready.connect(_on_connected)
+	Online.room_failed.connect(_on_room_failed)
 
 	_name.text = Net.player_name
 	_address.text = Net.last_address
@@ -118,8 +120,19 @@ func _save_name() -> void:
 		Net.set_player_name(_name.text)
 
 
+var _switching := false
+
+
 func _on_connected() -> void:
+	if _switching:
+		return
+	_switching = true
 	get_tree().change_scene_to_file(GAME_SCENE)
+
+
+func _on_room_failed(message: String) -> void:
+	_set_busy(false)
+	_status.text = message
 
 
 func _on_connect_failed() -> void:
@@ -133,7 +146,16 @@ func _set_busy(busy: bool) -> void:
 
 
 func _run_dev_args() -> void:
-	if DevArgs.has("host"):
+	if DevArgs.has("offline"):
+		Net.start_offline()
+		_on_connected()
+	elif DevArgs.has("online-host"):
+		Online.host_room(Net.player_name)
+	elif DevArgs.has("online-quick"):
+		Online.quick_play(Net.player_name)
+	elif DevArgs.value("online-join") != "":
+		Online.join_room(DevArgs.value("online-join"), Net.player_name)
+	elif DevArgs.has("host"):
 		_host()
 	elif DevArgs.value("join") != "":
 		_address.text = DevArgs.value("join")

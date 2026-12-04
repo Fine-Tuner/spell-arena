@@ -1,7 +1,11 @@
 class_name DevArgs
 ## 개발·테스트용 명령줄 옵션.
 ##
-##   --host               실행하자마자 방 만들기
+##   --offline            혼자 연습으로 바로 시작
+##   --online-host        온라인 방 만들기 (--lobby=ws://127.0.0.1:8787/ws 로 로컬 로비 사용)
+##   --online-quick       온라인 빠른 시작
+##   --online-join=CODE   온라인 방 코드로 참가
+##   --host               (개발용 IP 접속) 실행하자마자 방 만들기
 ##   --join=127.0.0.1     실행하자마자 참가
 ##   --bot                내 캐릭터를 AI(BotBrain)가 조종
 ##   --test-seconds=5     1초마다 상태를 출력하고 N초 뒤 종료

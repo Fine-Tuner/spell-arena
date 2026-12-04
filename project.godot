@@ -21,6 +21,7 @@ Controls="*res://src/autoload/controls.gd"
 Settings="*res://src/autoload/settings.gd"
 Sfx="*res://src/autoload/sfx.gd"
 LanDiscovery="*res://src/autoload/lan_discovery.gd"
+Online="*res://src/autoload/online.gd"
 Net="*res://src/autoload/net.gd"
 
 [display]
