@@ -1,19 +1,27 @@
 extends Control
-## 메인 메뉴: 닉네임 입력, 방 만들기 / 참가.
+## 메인 메뉴 = 온라인 로비.
+##   빠른 시작 / 방 만들기 / 방 코드로 참가 / 열린 방 목록 / 혼자 연습(봇)
+## 방 찾기·만들기는 Online(로비 서버 + WebRTC)이 하고, 연결이 끝나면 게임 화면으로 넘어간다.
 
 const GAME_SCENE := "res://src/game/game.tscn"
+const ROOM_REFRESH := 3.0
 
 @onready var _name: LineEdit = %Name
-@onready var _address: LineEdit = %Address
+@onready var _quick_button: Button = %QuickButton
 @onready var _host_button: Button = %HostButton
-@onready var _join_button: Button = %JoinButton
+@onready var _code: LineEdit = %Code
+@onready var _join_code_button: Button = %JoinCodeButton
+@onready var _practice_button: Button = %PracticeButton
 @onready var _status: Label = %Status
-@onready var _my_ip: Label = %MyIp
+@onready var _rooms_title: Label = %RoomsTitle
+@onready var _rooms: VBoxContainer = %Rooms
 @onready var _title: Label = %Title
 
 var _background: WorldView3D   ## 뒤에서 마법사들이 서성이는 3D 아레나
-var _rooms_box: VBoxContainer  ## 같은 와이파이에서 찾은 방 목록
 var _t := 0.0
+var _refresh_timer := 0.0
+var _busy := false
+var _switching := false
 
 
 func _ready() -> void:
@@ -24,34 +32,122 @@ func _ready() -> void:
 	_title.add_theme_font_override("font", Look.FONT_BOLD)
 	_title.add_theme_font_size_override("font_size", 22)
 	_title.add_theme_color_override("font_color", Color("#ffd84d"))
+	_quick_button.add_theme_color_override("font_color", Color("#ffd84d"))
+	for label: Label in [_status, _rooms_title]:
+		label.add_theme_font_override("font", Look.FONT_SMALL)
+		label.add_theme_font_size_override("font_size", 9)
+
+	_quick_button.pressed.connect(_quick)
 	_host_button.pressed.connect(_host)
-	_join_button.pressed.connect(_join)
-	Net.connected.connect(_on_connected)
-	Net.connect_failed.connect(_on_connect_failed)
+	_join_code_button.pressed.connect(func() -> void: _join(_code.text))
+	_code.text_submitted.connect(func(text: String) -> void: _join(text))
+	_practice_button.pressed.connect(_practice)
+
 	Online.room_ready.connect(_on_connected)
-	Online.room_failed.connect(_on_room_failed)
+	Online.room_failed.connect(_on_failed)
+	Online.rooms_updated.connect(_show_rooms)
+	Net.connected.connect(_on_connected)          # 개발용 IP 접속
+	Net.connect_failed.connect(func() -> void: _on_failed("접속하지 못했어요"))
 
 	_name.text = Net.player_name
-	_address.text = Net.last_address
-
-	# 같은 와이파이의 방 자동 찾기
-	_rooms_box = VBoxContainer.new()
-	_rooms_box.add_theme_constant_override("separation", 3)
-	%JoinButton.get_parent().add_child(_rooms_box)
-	%JoinButton.get_parent().move_child(_rooms_box, _join_button.get_index() + 1)
-	LanDiscovery.rooms_changed.connect(_refresh_rooms)
-	LanDiscovery.start_listening()
-	_refresh_rooms()
-	var ips := Net.lan_addresses()
-	_my_ip.text = "내 IP: %s" % (", ".join(ips) if not ips.is_empty() else "알 수 없음")
 	_status.text = Net.last_message
 	Net.last_message = ""
-
+	_show_rooms(Online.rooms)
 	_run_dev_args.call_deferred()
 
 
-## 메뉴 배경: 마법사 셋이 마주 보고 서성이다 가끔 지팡이를 휘두른다
 func _process(delta: float) -> void:
+	_animate_background(delta)
+	# 열린 방 목록을 주기적으로 새로고침
+	_refresh_timer -= delta
+	if _refresh_timer <= 0.0:
+		_refresh_timer = ROOM_REFRESH
+		Online.refresh_rooms()
+
+
+# ─────────────────────────── 버튼 ───────────────────────────
+
+func _quick() -> void:
+	_start("방을 찾는 중...")
+	Online.quick_play(Net.player_name)
+
+
+func _host() -> void:
+	_start("방을 만드는 중...")
+	Online.host_room(Net.player_name)
+
+
+func _join(code: String) -> void:
+	code = code.strip_edges().to_upper()
+	if code.length() != 4:
+		_status.text = "방 코드는 4글자예요"
+		return
+	_start("%s 방에 들어가는 중..." % code)
+	Online.join_room(code, Net.player_name)
+
+
+func _practice() -> void:
+	_save_name()
+	Net.start_offline()
+	_on_connected()
+
+
+func _start(message: String) -> void:
+	_save_name()
+	_set_busy(true)
+	_status.text = message
+
+
+func _save_name() -> void:
+	if not DevArgs.value("name"):
+		Net.set_player_name(_name.text)
+
+
+func _set_busy(busy: bool) -> void:
+	_busy = busy
+	for b: Button in [_quick_button, _host_button, _join_code_button, _practice_button]:
+		b.disabled = busy
+	for b in _rooms.get_children():
+		if b is Button:
+			b.disabled = busy
+
+
+func _on_connected() -> void:
+	if _switching:
+		return
+	_switching = true
+	get_tree().change_scene_to_file(GAME_SCENE)
+
+
+func _on_failed(message: String) -> void:
+	_set_busy(false)
+	_status.text = message
+
+
+# ─────────────────────────── 열린 방 목록 ───────────────────────────
+
+func _show_rooms(rooms: Array) -> void:
+	for child in _rooms.get_children():
+		child.queue_free()
+	_rooms_title.text = "열린 방 %d개" % rooms.size() if not rooms.is_empty() else "열린 방이 없어요 · 방을 만들어 보세요"
+	for room: Dictionary in rooms:
+		var b := Button.new()
+		var full := int(room.get("players", 0)) >= int(room.get("max", Tuning.MAX_PLAYERS))
+		var state := "경기 중" if room.get("playing", false) else "대기 중"
+		b.text = "%s  %d/%d · %s" % [room.get("name", "?"), room.get("players", 0), room.get("max", Tuning.MAX_PLAYERS), state]
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_override("font", Look.FONT_SMALL)
+		b.add_theme_font_size_override("font_size", 9)
+		b.disabled = full or _busy
+		var code: String = room.get("code", "")
+		b.pressed.connect(func() -> void: _join(code))
+		_rooms.add_child(b)
+
+
+# ─────────────────────────── 배경 ───────────────────────────
+
+## 메뉴 배경: 마법사 셋이 마주 보고 서성이다 가끔 지팡이를 휘두른다
+func _animate_background(delta: float) -> void:
 	_t += delta
 	var c := Tuning.ARENA_CENTER
 	var spots := [c + Vector2(40, 30), c + Vector2(125, 45), c + Vector2(90, -40)]
@@ -67,98 +163,21 @@ func _process(delta: float) -> void:
 	_background.render(frame, roster, 0, delta)
 
 
-func _host() -> void:
-	_save_name()
-	var err := Net.host()
-	if err != OK:
-		_status.text = "방 만들기 실패: %s" % error_string(err)
-		return
-	get_tree().change_scene_to_file(GAME_SCENE)
-
-
-func _join() -> void:
-	_save_name()
-	var address := _address.text.strip_edges()
-	var err := Net.join(address)
-	if err != OK:
-		_status.text = "접속 실패: %s" % error_string(err)
-		return
-	_set_busy(true)
-	Net.remember_address(address)
-	_status.text = "%s 에 접속하는 중..." % address
-
-
-func _exit_tree() -> void:
-	LanDiscovery.stop_listening()
-
-
-func _refresh_rooms() -> void:
-	for child in _rooms_box.get_children():
-		child.queue_free()
-	var title := Label.new()
-	title.add_theme_font_override("font", Look.FONT_SMALL)
-	title.add_theme_font_size_override("font_size", 9)
-	title.modulate = Color(1, 1, 1, 0.6)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.text = "같은 와이파이의 방" if not LanDiscovery.rooms.is_empty() else "같은 와이파이에서 방을 찾는 중..."
-	_rooms_box.add_child(title)
-	for room_id: String in LanDiscovery.rooms:
-		var room: Dictionary = LanDiscovery.rooms[room_id]
-		var ip: String = room["ip"]
-		var b := Button.new()
-		b.text = "%s의 방 (%d명) 참가" % [room["name"], room["players"]]
-		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_color_override("font_color", Color("#ffd84d"))
-		b.pressed.connect(func() -> void:
-			_address.text = ip
-			_join())
-		_rooms_box.add_child(b)
-
-
-func _save_name() -> void:
-	if not DevArgs.value("name"):
-		Net.set_player_name(_name.text)
-
-
-var _switching := false
-
-
-func _on_connected() -> void:
-	if _switching:
-		return
-	_switching = true
-	get_tree().change_scene_to_file(GAME_SCENE)
-
-
-func _on_room_failed(message: String) -> void:
-	_set_busy(false)
-	_status.text = message
-
-
-func _on_connect_failed() -> void:
-	_set_busy(false)
-	_status.text = "접속하지 못했어요. IP와 방이 열려 있는지 확인해 주세요."
-
-
-func _set_busy(busy: bool) -> void:
-	_host_button.disabled = busy
-	_join_button.disabled = busy
-
+# ─────────────────────────── 개발용 옵션 ───────────────────────────
 
 func _run_dev_args() -> void:
 	if DevArgs.has("offline"):
-		Net.start_offline()
-		_on_connected()
+		_practice()
 	elif DevArgs.has("online-host"):
-		Online.host_room(Net.player_name)
-	elif DevArgs.has("online-quick"):
-		Online.quick_play(Net.player_name)
-	elif DevArgs.value("online-join") != "":
-		Online.join_room(DevArgs.value("online-join"), Net.player_name)
-	elif DevArgs.has("host"):
 		_host()
+	elif DevArgs.has("online-quick"):
+		_quick()
+	elif DevArgs.value("online-join") != "":
+		_join(DevArgs.value("online-join"))
+	elif DevArgs.has("host"):   # IP 직접 접속 (헤드리스 테스트용)
+		if Net.host() == OK:
+			_on_connected()
 	elif DevArgs.value("join") != "":
-		_address.text = DevArgs.value("join")
-		_join()
+		Net.join(DevArgs.value("join"))
 	else:
-		DevArgs.maybe_screenshot(self, true)  # 메뉴 화면 확인용
+		DevArgs.maybe_screenshot(self, true)
