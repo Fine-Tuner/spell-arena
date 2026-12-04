@@ -9,6 +9,10 @@ var volume := 0.8              ## 0~1 (전체 음량)
 
 
 func _ready() -> void:
+	# 웹·모바일은 화면 크기가 제각각이라 정수배 확대를 하면 검은 여백이 크게 남고,
+	# 브라우저에서는 클릭 위치까지 어긋난다 → 화면을 꽉 채우는 비정수 확대를 쓴다
+	if OS.has_feature("web") or OS.has_feature("mobile"):
+		get_tree().root.content_scale_stretch = Window.CONTENT_SCALE_STRETCH_FRACTIONAL
 	var cfg := ConfigFile.new()
 	if cfg.load(PATH) == OK:
 		fullscreen = cfg.get_value("display", "fullscreen", false)

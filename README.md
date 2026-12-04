@@ -9,7 +9,9 @@
 
 ## 플레이하기
 
-[Releases](../../releases)에서 내 컴퓨터에 맞는 파일을 받으세요.
+**브라우저에서 바로: https://fine-tuner.github.io/spell-arena/** (PC·아이폰·안드로이드)
+
+또는 [Releases](../../releases)에서 내 컴퓨터에 맞는 앱을 받으세요.
 
 - **Windows**: `SpellArena-windows.zip` 압축을 풀고 `SpellArena.exe` 실행
   - "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행** (서명하지 않은 개발 버전이라서)

@@ -38,6 +38,10 @@ var _connect_timer := 0.0                ## 참가자: 방장과 연결될 때�
 func _ready() -> void:
 	if DevArgs.value("lobby") != "":
 		lobby_url = DevArgs.value("lobby")
+	if OS.has_feature("web"):  # 웹: 주소 뒤 ?lobby=ws://... 로 로비를 바꿀 수 있다 (로컬 테스트용)
+		var from_query: Variant = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('lobby') || ''", true)
+		if from_query is String and from_query != "":
+			lobby_url = from_query
 	multiplayer.connected_to_server.connect(_on_connected_to_host)
 
 
