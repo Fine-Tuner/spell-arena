@@ -11,12 +11,16 @@ extends Node3D
 ##       └ _torso (허리: 상체 비틀기·시전 동작) ─ 윗옷·허리띠 · 팔 둘(_arms, 소매+손, +X 손에 _staff) · _head (얼굴·수염·모자, 모자 끝 _hat_tip)
 ##
 ## 움직임은 전부 코드로 만든 절차적 애니메이션 (원칙: 예비동작 → 동작 → 뒤따름, 스프링으로 부드럽게):
-##   걷기   화면 위치 변화로 "실제 속도"를 구해 걸음 위상을 이동 거리에 맞춰 진행 → 다리 교차·팔 반대로 흔들기·골반/상체 비틀기
-##          한 걸음에 두 번 살짝 오르내림. 멈추면 걷기 비중이 부드럽게 0으로 → 두 발을 모으고 선다. 발이 땅에 닿는 순간 먼지
+##   걷기   화면 위치 변화로 "실제 속도"를 구해 걸음 위상을 이동 거리에 맞춰 진행 (보폭 = 디딘 발이 미끄러지지 않는 길이)
+##          다리 교차 + 옮기는 발 들기, 팔은 반대로 + 앞으로 갈 때 옆으로 벌어짐(위에서 보여야 하니까), 골반/상체 비틀기,
+##          디딘 발 쪽으로 골반 기울기(로브 자락이 좌우로), 한 걸음에 두 번 살짝 오르내림(디딜 때 가장 낮게), 디딘 자세에 조금 더 머묾
+##          30px 크기에서도 읽히게: 로브를 걷어 올려 다리가 보이고, 부츠는 크고 밝은 색. 눈은 옆쪽으로 넓게, 머리는 카메라 쪽을 살짝 돌아봄
+##          멈추면 걷기 비중(스프링)이 0으로 → 두 발을 모으고 선다. 발이 땅에 닿는 순간 그 발에서 먼지
 ##   돌기   각도 스프링 + 최대 회전 속도. 뒤로 돌 때는 얼굴이 카메라 쪽을 지나가게
-##   시전   지팡이 든 팔을 뒤로 젖혔다(예비) → 앞으로 내지르고(타격) → 천천히 제자리(뒤따름). 상체 비틀기·반대 팔 균형
-##   점멸   시뮬에서는 순간이동. 화면에서는 이전 위치에서 0.13초 동안 미끄러지듯 날아가며 잔상을 남긴다
-##   피격   하얗게 번쩍 + 히트스톱(0.07초 멈칫) 뒤 맞은 방향으로 젖혀졌다 스프링으로 돌아옴. 밀려나는 동안 버티는 자세
+##   시전   걷기 자세 위에 더하는 키프레임: 지팡이 든 팔을 뒤로 젖혔다(예비) → 앞으로 내지르고(타격, 지팡이 번짐) → 천천히 제자리(뒤따름)
+##   점멸   시뮬에서는 순간이동. 화면에서는 2프레임 웅크렸다가 0.12초 동안 날아가며(진행 방향으로 늘어남) 잔상을 남긴다
+##   피격   하얗게 번쩍 + 히트스톱(0.07초) 뒤 반동 스프링이 1~2번 출렁이며 돌아옴. 밀려나는 동안 버티는 자세 (느려지면 풀림)
+## 자세 비중(걷기·밀려남·점멸·시전)은 모두 임계 감쇠 스프링으로 쫓아가서 상태가 바뀌어도 자세가 툭 바뀌지 않는다.
 ##
 ## 생김새는 style 사전으로 바꿀 수 있다 (나중에 캐릭터 고르기용): WizardModel.new(색, {"beard": false, "hat_height": 1.3})
 
@@ -36,36 +40,44 @@ const DEFAULT_STYLE := {
 	"beard": true,
 	"beard_color": Color("#ece6f4"),
 	"beard_length": 1.0,
-	"boots": Color("#8a5632"),
-	"legs": Color("#4a3e5c"),
+	"boots": Color("#c9813f"),   ## 밝은 가죽색: 로브(플레이어 색)·바닥(보라)과 대비 → 걸음이 읽힌다
+	"legs": Color("#241c2e"),
 	"staff_wood": WOOD,
 	"orb_color": null,          ## 기본: 로브 색을 밝게
 }
 
 # ── 걷기 ──
 const WALK_SPEED := Tuning.PLAYER_SPEED * 0.05   ## 걷는 속도 (m/s, 시뮬 1단위 = 5cm)
-const STRIDE := 1.7             ## 한 주기(두 걸음) 동안 나아가는 거리 (m). 작을수록 종종걸음
-const LEG_SWING := 0.75         ## 다리 앞뒤 각도 (라디안)
-const FOOT_LIFT := 0.06         ## 발을 앞으로 옮길 때 드는 높이
-const ARM_SWING := 0.55         ## 빈손 팔 흔들기 (지팡이 팔은 40%)
-const BOB := 0.022              ## 걸음마다 오르내림 (두 번/주기). 1픽셀 남짓
-const LEAN := 0.13              ## 걸을 때 앞으로 기울기
+const LEG_LEN := 0.31           ## 골반 → 발바닥 (모델 단위)
+const LEG_SWING := 0.8          ## 다리 앞뒤 각도 (라디안)
+## 한 주기(두 걸음) 동안 나아가는 거리 (모델 단위). 디딘 발이 몸과 같은 속도로 뒤로 가게 → 발이 미끄러지지 않는다
+## (다리 각속도 × 다리 길이 = 이동 속도). 월드 m로는 × 모델 배율(1.3) ≈ 2m → 약 초당 4.4걸음
+const STRIDE := LEG_SWING * LEG_LEN * TAU
+const FOOT_LIFT := 0.1          ## 발을 앞으로 옮길 때 드는 높이 (발이 "들려서" 옮겨지는 게 보이게)
+const ARM_SWING := 0.8          ## 빈손 팔 앞뒤 흔들기 (지팡이 팔은 40%)
+const ARM_FLARE := 0.3          ## 팔이 앞으로 갈 때 옆으로도 벌어짐 (42° 위에서 보면 앞뒤 흔들기는 몸에 가려서)
+const BOB := 0.026              ## 걸음마다 오르내림 (두 번/주기, 디딜 때 가장 낮게). 화면 약 1.2픽셀
+const HIP_ROLL := 0.07          ## 걸음마다 골반이 디딘 발 쪽으로 기울기 → 로브 자락이 좌우로 흔들려 걸음이 읽힌다
+const LEAN := 0.1               ## 걸을 때 앞으로 기울기 (약 6°)
 # ── 돌기 ──
 const TURN_SPRING := 30.0
 const TURN_MAX := 17.0          ## 최대 회전 속도 (라디안/초). 180°에 약 0.2초
-const TURN_MAX_FAST := 32.0     ## 시전·점멸 중
+const TURN_MAX_FAST := 20.0     ## 시전·점멸 중 (180°에 약 0.16초 → 타격 순간엔 조준 방향을 본다)
 # ── 점멸 ──
-const DASH_TIME := 0.13
+const DASH_WINDUP := 0.035      ## 점멸 예비동작 (2프레임 웅크림. 길면 굼떠 보인다)
+const DASH_TIME := 0.12         ## 예비동작 뒤 날아가는 시간
 const GHOST_LIFE := 0.2
+const HIT_FREEZE := 0.07        ## 히트스톱
 # ── 시전 (키프레임: 시간, 지팡이 팔, 지팡이 각도, 빈손 팔, 상체 비틀기, 상체 숙이기, 찌그러짐) ──
+# 걷기 자세 위에 "더하는" 값이다 (처음·끝이 0이라 시작·끝에서 자세가 튀지 않는다). 다리·출렁임은 계속 걷는다
 const CAST_KEYS := [
 	[0.00, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-	[0.06, 0.8, -0.9, -0.3, 0.38, -0.10, 0.07],     # 예비: 팔을 뒤로 젖히고 몸을 웅크림
-	[0.14, -1.5, 1.35, 0.6, -0.32, 0.20, -0.07],    # 타격: 앞으로 내지르며 몸을 편다
-	[0.26, -1.3, 1.15, 0.45, -0.22, 0.13, 0.0],     # 잠깐 유지
-	[0.48, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],           # 뒤따름: 천천히 제자리
+	[0.07, 0.75, -0.85, -0.3, 0.36, -0.09, 0.06],   # 예비: 팔을 뒤로 젖히고 몸을 웅크림
+	[0.15, -1.4, 1.3, 0.6, -0.3, 0.18, -0.06],      # 타격: 앞으로 내지르며 몸을 편다
+	[0.27, -1.25, 1.1, 0.45, -0.2, 0.12, 0.0],      # 잠깐 유지
+	[0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],            # 뒤따름: 천천히 제자리
 ]
-const CAST_TIME := 0.48
+const CAST_TIME := 0.5
 
 var color := Color.WHITE
 var style: Dictionary
@@ -94,6 +106,8 @@ var _arms: Array[Node3D] = []
 var _staff: Node3D
 var _orb: MeshInstance3D
 var _hat_tip: Node3D
+var _hat: Node3D
+var _hands: Array[Node3D] = []
 var _shield: MeshInstance3D
 var _materials: Array[ShaderMaterial] = []
 
@@ -108,8 +122,14 @@ var _yaw_vel := 0.0
 var _gait := 0.0                  ## 걸음 위상 (라디안). 이동 거리에 비례
 var _last_step := 0
 var _walk_w := 0.0                ## 걷기 자세 비중 0~1
-var _knock_w := 0.0               ## 밀려나는 자세 비중
-var _dash_w := 0.0                ## 점멸 자세 비중
+var _walk_s := Vector2.ZERO       ## 걷기 비중 스프링
+var _knock_w := Vector2.ZERO      ## 밀려나는 자세 비중 (스프링)
+var _dash_w := Vector2.ZERO       ## 점멸 자세 비중 (스프링)
+var _cast_w := Vector2.ZERO       ## 시전 중 팔 흔들기를 줄이는 비중 (스프링)
+var _hit_pitch := Vector2.ZERO    ## 피격 반동 (걷기 기울기 위에 더한다. 1~2번 출렁이다 멈춤)
+var _hit_roll := Vector2.ZERO
+var _staff_prev := 0.0            ## 지팡이 각도 (번짐 계산용)
+var _orb_flare := 0.0
 var _pitch := Vector2.ZERO        ## 스프링 (x = 값, y = 속도)
 var _roll := Vector2.ZERO
 var _squash := Vector2.ZERO
@@ -145,19 +165,20 @@ func _ready() -> void:
 	add_child(_body)
 
 	# ── 하체: 다리(부츠) + 로브 아랫자락. 자락이 짧아서 걸을 때 부츠가 앞뒤로 나온다
-	_hips = _node(_body, Vector3(0, 0.26, 0))
+	_hips = _node(_body, Vector3(0, LEG_LEN, 0))
 	for side in [1.0, -1.0]:
-		var leg := _node(_hips, Vector3(0.085 * side, 0, 0))
-		_part(leg, MeshKit.cylinder(0.042, 0.042, 0.2, 6), Vector3(0, -0.1, 0), style["legs"])
-		_part(leg, MeshKit.box(Vector3(0.1, 0.08, 0.17)), Vector3(0, -0.22, 0.03), style["boots"])
+		var leg := _node(_hips, Vector3(0.09 * side, 0, 0))
+		_part(leg, MeshKit.cylinder(0.046, 0.046, 0.24, 6), Vector3(0, -0.12, 0), style["legs"])
+		_part(leg, MeshKit.box(Vector3(0.12, 0.1, 0.2)), Vector3(0, -0.26, 0.04), style["boots"])   # 큰 부츠 (약 1.3배)
 		_legs.append(leg)
-		_feet.append(_node(leg, Vector3(0, -0.26, 0.04)))
-	_skirt = _node(_hips, Vector3(0, 0.16, 0))
-	_part(_skirt, MeshKit.cylinder(0.15, 0.2, 0.23), Vector3(0, -0.115, 0), robe)
-	_part(_skirt, MeshKit.cylinder(0.203, 0.21, 0.035), Vector3(0, -0.222, 0), trim)
+		_feet.append(_node(leg, Vector3(0, -LEG_LEN, 0.05)))
+	# 로브 아랫자락: 짧게 걷어 올려서(밑단 ≈ 0.24) 다리가 보인다
+	_skirt = _node(_hips, Vector3(0, 0.13, 0))
+	_part(_skirt, MeshKit.cylinder(0.15, 0.205, 0.2), Vector3(0, -0.1, 0), robe)
+	_part(_skirt, MeshKit.cylinder(0.208, 0.215, 0.035), Vector3(0, -0.195, 0), trim)
 
 	# ── 상체
-	_torso = _node(_body, Vector3(0, 0.4, 0))
+	_torso = _node(_body, Vector3(0, 0.44, 0))
 	_part(_torso, MeshKit.cylinder(0.12, 0.16, 0.22), Vector3(0, 0.11, 0), robe)
 	_part(_torso, MeshKit.cylinder(0.168, 0.168, 0.045), Vector3(0, 0.0, 0), BELT)
 	_part(_torso, MeshKit.box(Vector3(0.06, 0.045, 0.03)), Vector3(0, 0.0, 0.165), style["band_color"], false)
@@ -168,7 +189,9 @@ func _ready() -> void:
 		var arm := _node(_torso, Vector3(0.15 * side, 0.18, 0))
 		_part(arm, MeshKit.cylinder(0.045, 0.072, 0.2, 8), Vector3(0, -0.1, 0), robe)
 		_part(arm, MeshKit.cylinder(0.074, 0.074, 0.03, 8), Vector3(0, -0.2, 0), trim)
-		_part(arm, MeshKit.sphere(0.048, 8), Vector3(0, -0.24, 0), skin)
+		var hand := _node(arm, Vector3(0, -0.24, 0))
+		_part(hand, MeshKit.sphere(0.058, 8), Vector3.ZERO, skin)
+		_hands.append(hand)
 		_arms.append(arm)
 	_staff = _node(_arms[0], Vector3(0, -0.24, 0))
 	_part(_staff, MeshKit.cylinder(0.022, 0.022, 0.95, 6), Vector3(0, 0.15, 0), style["staff_wood"])
@@ -181,18 +204,21 @@ func _ready() -> void:
 	_part(_head, MeshKit.sphere(0.22), Vector3(0, 0.18, 0), skin)
 	_part(_head, MeshKit.sphere(0.045, 6), Vector3(0, 0.15, 0.215), skin.darkened(0.12), false)   # 코
 	for side in [1.0, -1.0]:
-		var eye := _node(_head, Vector3(0.078 * side, 0.2, 0.195))
-		_part(eye, MeshKit.box(Vector3(0.05, 0.075, 0.04)), Vector3.ZERO, EYE, false)
+		# 눈을 얼굴 옆쪽으로 넓게 붙인다 (옆모습·위에서도 가까운 눈이 보이게. 작은 캐릭터 표현 요령)
+		var eye := _node(_head, Vector3(0.115 * side, 0.17, 0.183))
+		eye.rotation.y = 0.56 * side
+		_part(eye, MeshKit.box(Vector3(0.066, 0.1, 0.045)), Vector3.ZERO, EYE, false)
 		_eyes.append(eye)
 	if style["beard"]:
 		# 수염은 머리·모자 그늘에 가려도 읽히게 살짝 스스로 빛나게
-		var beard_len := 0.28 * float(style["beard_length"])
-		var beard_mat := MeshKit.toon_material(style["beard_color"], true, 0.45)
+		var beard_len := 0.3 * float(style["beard_length"])
+		var beard_mat := MeshKit.toon_material(style["beard_color"], true, 0.7)
 		_materials.append(beard_mat)
-		var beard := MeshKit.add(_head, MeshKit.cylinder(0.14, 0.0, beard_len, 8), Vector3(0, 0.12 - beard_len * 0.5, 0.15), beard_mat)
-		beard.rotation.x = -0.3
-	var hat := _node(_head, Vector3(0, 0.37, -0.04))
-	hat.rotation.x = -0.26   # 뒤로 젖혀 써서 얼굴이 보이게
+		var beard := MeshKit.add(_head, MeshKit.cylinder(0.15, 0.0, beard_len, 8), Vector3(0, 0.12 - beard_len * 0.5, 0.165), beard_mat)
+		beard.rotation.x = -0.35
+	var hat := _node(_head, Vector3(0, 0.37, -0.07))
+	hat.rotation.x = -0.34   # 뒤로 젖혀 써서 위(카메라)에서도 눈이 보이게
+	_hat = hat
 	_hat_tip = _build_hat(hat, hat_color, style["band_color"], float(style["hat_height"]), _materials)
 
 	# 반사막 (평소엔 숨김)
@@ -207,7 +233,7 @@ static func _build_hat(parent: Node3D, hat_color: Color, band: Color, height: fl
 		var m := MeshKit.toon_material(c)
 		mats.append(m)
 		MeshKit.add(node, mesh, pos, m)
-	add.call(parent, MeshKit.cylinder(0.26, 0.26, 0.035, 14), Vector3.ZERO, hat_color)
+	add.call(parent, MeshKit.cylinder(0.235, 0.235, 0.035, 14), Vector3.ZERO, hat_color)
 	add.call(parent, MeshKit.cylinder(0.185, 0.19, 0.045, 12), Vector3(0, 0.035, 0), band)
 	var lower_h := 0.24 * height
 	add.call(parent, MeshKit.cylinder(0.1, 0.19, lower_h, 12), Vector3(0, 0.02 + lower_h * 0.5, 0), hat_color)
@@ -240,7 +266,7 @@ func update_state(entry: Dictionary, delta: float) -> void:
 	if _freeze > 0.0:
 		_freeze -= delta
 		_freeze_flip = -_freeze_flip
-		_body.position.x = 0.03 * _freeze_flip
+		_body.position.x = 0.02 * _freeze_flip
 		position = raw + _dash_visual
 		_last_raw = raw
 		_set_flash()
@@ -296,29 +322,42 @@ func update_state(entry: Dictionary, delta: float) -> void:
 	_last_warp = warp
 	_was_alive = true
 
-	# 점멸: 이전 위치에서 도착 위치까지 빠르게 미끄러지듯 (처음 빠르고 끝에 감속), 지나간 자리에 잔상
+	# 점멸: 2프레임 웅크렸다(예비) → 이전 위치에서 도착 위치까지 빠르게 날아감(처음 빠르고 끝에 감속), 지나간 자리에 잔상
 	var dashing := _dash_t >= 0.0
+	var dash_windup := false
 	if dashing:
 		_dash_t += dt
-		var k := clampf(_dash_t / DASH_TIME, 0.0, 1.0)
-		_dash_visual = _dash_from * pow(1.0 - k, 3.0)
-		if (raw + _dash_visual).distance_to(_last_ghost) > 0.7:
-			_spawn_ghost(raw + _dash_visual)
-		if k >= 1.0:
-			_dash_t = -1.0
-			_dash_visual = Vector3.ZERO
-			_squash.x = 0.1   # 착지: 살짝 찌그러짐
+		if _dash_t < DASH_WINDUP:
+			dash_windup = true
+			_dash_visual = _dash_from
+		else:
+			var k := clampf((_dash_t - DASH_WINDUP) / DASH_TIME, 0.0, 1.0)
+			_dash_visual = _dash_from * pow(1.0 - k, 3.0)
+			if (raw + _dash_visual).distance_to(_last_ghost) > 0.7:
+				_spawn_ghost(raw + _dash_visual)
+			if k >= 1.0:
+				_dash_t = -1.0
+				_dash_visual = Vector3.ZERO
+				_squash.x = 0.06   # 착지: 살짝 찌그러짐
+				dashing = false
 	position = raw + _dash_visual
-	_dash_w = lerpf(_dash_w, 1.0 if dashing else 0.0, 1.0 - exp(-dt * (40.0 if dashing else 9.0)))
+	# 자세 비중은 전부 임계 감쇠 스프링으로 쫓아간다 (상태가 바뀌어도 자세가 툭 바뀌지 않는다)
+	_dash_w = _spring(_dash_w, 1.0 if (dashing and not dash_windup) else 0.0, 40.0 if dashing else 20.0, 1.0, dt)
+	var dw := clampf(_dash_w.x, 0.0, 1.0)
 
 	# ── 2) 시전 시작 감지 (스냅샷의 ct가 처음 켜질 때. 이벤트로 cast_pop()이 먼저 불렸으면 무시)
 	if casting and not _was_casting:
 		cast_pop()
 	_was_casting = casting
+	var key: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 	if _cast_t >= 0.0:
 		_cast_t += dt
 		if _cast_t > CAST_TIME:
 			_cast_t = -1.0
+		else:
+			key = _sample_cast(_cast_t)
+	_cast_w = _spring(_cast_w, 1.0 if (_cast_t >= 0.0 and _cast_t < CAST_TIME - 0.12) else 0.0, 30.0, 1.0, dt)
+	var cw := clampf(_cast_w.x, 0.0, 1.0)
 
 	# ── 3) 돌기: 각도 스프링 + 최대 속도
 	var err := angle_difference(_yaw, target_yaw)
@@ -336,15 +375,18 @@ func update_state(entry: Dictionary, delta: float) -> void:
 	var forward := Vector3(sin(_yaw), 0, cos(_yaw))
 	var to_local := Basis(Vector3.UP, _yaw).inverse()
 
-	# ── 4) 걷기 위상: 이동 거리에 맞춰 진행 → 빨리 걸으면 빨리, 천천히면 천천히 (발이 덜 미끄러진다)
+	# ── 4) 걷기 위상: 이동 거리에 맞춰 진행 → 빨리 걸으면 빨리, 천천히면 천천히, 디딘 발이 미끄러지지 않게
 	var speed := Vector2(_vel.x, _vel.z).length()
 	var fwd_speed := _vel.dot(forward)
 	var walk_target := 0.0 if (knocked or dashing) else clampf(speed / (WALK_SPEED * 0.45), 0.0, 1.0)
-	_walk_w = lerpf(_walk_w, walk_target, 1.0 - exp(-dt * (10.0 if walk_target > _walk_w else 7.0)))
-	_knock_w = lerpf(_knock_w, 1.0 if knocked else 0.0, 1.0 - exp(-dt * (16.0 if knocked else 5.0)))
+	_walk_s = _spring(_walk_s, walk_target, 24.0, 1.0, dt)
+	_walk_w = clampf(_walk_s.x, 0.0, 1.0)
+	# 밀려나는 자세: 빠를수록 크게, 느려지면 풀린다 (약간 덜 감쇠 → 풀릴 때 살짝 출렁)
+	_knock_w = _spring(_knock_w, clampf((speed - 1.0) / 5.0, 0.15, 1.0) if knocked else 0.0, 20.0, 0.5, dt)
+	var kw := clampf(_knock_w.x, 0.0, 1.1)
 	var backwards := fwd_speed < -0.5 * speed   # 시전 중 뒷걸음질이면 다리도 거꾸로
 	if not knocked and not dashing:
-		_gait += TAU * speed * dt / STRIDE * (-1.0 if backwards else 1.0)
+		_gait += TAU * speed * dt / (STRIDE * maxf(scale.x, 0.01)) * (-1.0 if backwards else 1.0)
 	# 발이 땅에 닿는 순간(다리가 가장 벌어질 때) = 먼지
 	var step_index := floori((_gait - PI * 0.5) / PI)
 	if step_index != _last_step:
@@ -356,9 +398,10 @@ func update_state(entry: Dictionary, delta: float) -> void:
 	var w := _walk_w
 	var s := sin(_gait)
 	var c := cos(_gait)
+	var s_hold := signf(s) * pow(absf(s), 0.7)   # 발을 디딘 자세(다리 가장 벌어짐)에 조금 더 머문다 → 작은 화면에서 걸음이 읽힌다
 
-	# ── 5) 자세 계산 (걷기 → 밀려남 → 점멸 → 시전 순서로 덮어쓴다)
-	var leg_a := LEG_SWING * s * w                        # +X 다리 (음수 = 앞)
+	# ── 5) 자세: 걷기를 기본으로, 밀려남·점멸은 섞고, 시전은 위에 더한다
+	var leg_a := LEG_SWING * s_hold * w                   # +X 다리 (음수 = 앞)
 	var leg_b := -leg_a
 	var lift_a := maxf(0.0, -c) * FOOT_LIFT * w           # 앞으로 옮기는 발만 든다
 	var lift_b := maxf(0.0, c) * FOOT_LIFT * w
@@ -366,15 +409,20 @@ func update_state(entry: Dictionary, delta: float) -> void:
 		var tmp := lift_a
 		lift_a = lift_b
 		lift_b = tmp
-	var arm_staff := -leg_a * ARM_SWING * 0.4             # 팔은 같은 쪽 다리와 반대로
-	var arm_free := -leg_b * ARM_SWING
+	var arm_keep := 1.0 - 0.8 * cw                        # 시전 중엔 팔 흔들기를 줄인다
+	var arm_staff := -leg_a * ARM_SWING * 0.4 * arm_keep  # 팔은 같은 쪽 다리와 반대로
+	var arm_free := -leg_b * ARM_SWING * arm_keep
+	var flare_staff := ARM_FLARE * 0.5 * maxf(0.0, s) * w * arm_keep   # 앞으로 갈 때 옆으로 벌어짐
+	var flare_free := ARM_FLARE * maxf(0.0, -s) * w * arm_keep
 	var arm_spread := 0.13
 	var staff_angle := 0.0                                # 지팡이 각도 (몸 기준. 0 = 똑바로 세움)
 	var hip_yaw := leg_a * 0.3
+	var hip_roll := -HIP_ROLL * c * w                     # 디딘 발 쪽으로 골반이 기운다 (로브 자락이 좌우로)
 	var torso_yaw := -leg_a * 0.22
 	var torso_pitch := 0.0
-	var bob := BOB * w * cos(2.0 * _gait)
-	var key_squash := 0.0
+	var sway := 0.015 * c * w
+	var bob := BOB * w * cos(2.0 * _gait)                 # 디딜 때 가장 낮고 다리가 지나갈 때 가장 높다
+	var staff_bounce := 0.025 * cos(2.0 * _gait + 0.6) * w   # 지팡이 손이 걸음보다 살짝 늦게 통통
 
 	# 숨쉬기 (서 있을 때)
 	_idle_t += dt
@@ -385,73 +433,86 @@ func update_state(entry: Dictionary, delta: float) -> void:
 	bob += 0.006 * breath * idle
 
 	# 밀려남: 다리를 앞뒤로 벌려 버티고 팔을 허우적
-	if _knock_w > 0.01:
-		var kw := _knock_w
+	if kw > 0.01:
+		var flail := sin(_idle_t * 17.0) * 0.25
 		leg_a = lerpf(leg_a, -0.45, kw)
 		leg_b = lerpf(leg_b, 0.4, kw)
-		lift_a *= 1.0 - kw
-		lift_b *= 1.0 - kw
-		arm_staff = lerpf(arm_staff, -0.9, kw)
-		arm_free = lerpf(arm_free, -1.3, kw)
+		lift_a *= 1.0 - minf(kw, 1.0)
+		lift_b *= 1.0 - minf(kw, 1.0)
+		arm_staff = lerpf(arm_staff, -0.9 + flail, kw)
+		arm_free = lerpf(arm_free, -1.3 - flail, kw)
 		arm_spread = lerpf(arm_spread, 0.7, kw)
 		staff_angle = lerpf(staff_angle, 0.6, kw)
 
 	# 점멸: 몸을 앞으로 던지고 팔은 뒤로, 다리는 크게 벌림
-	if _dash_w > 0.01:
-		var dw := _dash_w
-		leg_a = lerpf(leg_a, -0.75, dw)
-		leg_b = lerpf(leg_b, 0.65, dw)
-		arm_staff = lerpf(arm_staff, 0.9, dw)
-		arm_free = lerpf(arm_free, 1.0, dw)
-		staff_angle = lerpf(staff_angle, -0.6, dw)
+	if dw > 0.01:
+		leg_a = lerpf(leg_a, -0.7, dw)
+		leg_b = lerpf(leg_b, 0.6, dw)
+		arm_staff = lerpf(arm_staff, 0.6, dw)
+		arm_free = lerpf(arm_free, 0.9, dw)
+		staff_angle = lerpf(staff_angle, -0.4, dw)
 
-	# 시전: 키프레임 (Catmull-Rom으로 이어서 꺾이지 않게)
-	if _cast_t >= 0.0:
-		var key := _sample_cast(_cast_t)
-		var cw := smoothstep(0.0, 0.04, _cast_t) * (1.0 - smoothstep(CAST_TIME - 0.1, CAST_TIME, _cast_t))
-		arm_staff = lerpf(arm_staff, key[0], cw)
-		staff_angle = lerpf(staff_angle, key[1], cw)
-		arm_free = lerpf(arm_free, key[2], cw)
-		torso_yaw += key[3] * cw
-		torso_pitch += key[4] * cw
-		key_squash = key[5] * cw
+	# 시전: 키프레임 값을 더한다 (처음·끝이 0 → 자세가 튀지 않음)
+	arm_staff = maxf(arm_staff + key[0], -1.6)
+	staff_angle += key[1]
+	arm_free += key[2]
+	torso_yaw += key[3]
+	torso_pitch += key[4]
+	var key_squash := key[5]
 
 	# ── 6) 기울기 스프링: 걸을 때 앞으로 + 멈출 때 앞으로 쏠렸다 돌아옴 + 돌 때 안쪽으로 + 넉백 + 점멸
 	var accel_fwd := _accel.dot(forward)
-	var pitch_target := LEAN * w + clampf(-accel_fwd * 0.005, 0.0, 0.16) * (1.0 - _knock_w) + 0.38 * _dash_w
+	var pitch_target := LEAN * w + clampf(-accel_fwd * 0.005, 0.0, 0.14) * (1.0 - minf(kw, 1.0)) + 0.25 * dw - (0.08 if dash_windup else 0.0)
 	var roll_target := clampf(-_yaw_vel * 0.035 * w, -0.14, 0.14)
-	if _knock_w > 0.01:
+	if kw > 0.01:
 		# 밀리는 방향으로 윗몸이 젖혀진다 (빠를수록 크게)
-		var push := to_local * (_vel.normalized() * clampf(speed / 5.0, 0.0, 1.0) * 0.32 * _knock_w)
+		var push := to_local * (_vel.normalized() * clampf(speed / 5.0, 0.0, 1.0) * 0.3 * kw)
 		pitch_target += push.z
 		roll_target -= push.x
 	_pitch = _spring(_pitch, pitch_target, 14.0, 0.5, dt)
 	_roll = _spring(_roll, roll_target, 14.0, 0.5, dt)
+	_hit_pitch = _spring(_hit_pitch, 0.0, 22.0, 0.35, dt)   # 피격 반동: 1~2번 출렁이고 멈춤
+	_hit_roll = _spring(_hit_roll, 0.0, 22.0, 0.35, dt)
 	_squash = _spring(_squash, 0.0, 22.0, 0.35, dt)
 	# 2차 동작: 모자 끝·로브 자락이 몸보다 늦게 따라온다
 	var accel_local := to_local * _accel
 	_hat_x = _spring(_hat_x, -float(style["hat_bend"]) - _pitch.x * 0.9 - accel_local.z * 0.012 + 0.12 * w * cos(2.0 * _gait - 0.8), 16.0, 0.3, dt)
-	_hat_z = _spring(_hat_z, -_roll.x * 0.9 + accel_local.x * 0.012, 16.0, 0.3, dt)
-	_skirt_x = _spring(_skirt_x, 0.16 * w * (1.0 if not backwards else -1.0) + clampf(accel_local.z * 0.006, -0.12, 0.12) + 0.15 * _dash_w, 18.0, 0.45, dt)
+	_hat_z = _spring(_hat_z, -_roll.x * 0.9 - hip_roll * 0.5 + accel_local.x * 0.012, 16.0, 0.3, dt)
+	_skirt_x = _spring(_skirt_x, 0.14 * w * (1.0 if not backwards else -1.0) + clampf(accel_local.z * 0.006, -0.12, 0.12) + 0.15 * dw, 18.0, 0.45, dt)
 
 	# ── 7) 적용
-	_body.position.y = bob - (0.12 if in_lava else 0.0)
-	_body.rotation = Vector3(_pitch.x, 0.0, _roll.x)
+	_body.position = Vector3(sway, bob - (0.12 if in_lava else 0.0), 0.0)
+	_body.rotation = Vector3(_pitch.x + _hit_pitch.x, 0.0, _roll.x + _hit_roll.x)
 	var sq := _squash.x + key_squash
-	var stretch := 0.22 * _dash_w
-	_body.scale = Vector3(1.0 + sq * 0.5, 1.0 - sq - stretch * 0.4, 1.0 + sq * 0.5 + stretch)
-	_hips.rotation.y = hip_yaw
+	var stretch := 0.14 * dw    # 점멸: 진행 방향으로 늘어남 (가늘고 길게 = 휙)
+	_body.scale = Vector3(1.0 + sq * 0.5 - stretch * 0.3, 1.0 - sq - stretch * 0.2, 1.0 + sq * 0.5 + stretch)
+	_hips.rotation = Vector3(0.0, hip_yaw, hip_roll)
 	_legs[0].rotation.x = leg_a
 	_legs[1].rotation.x = leg_b
 	_legs[0].position.y = lift_a
 	_legs[1].position.y = lift_b
-	_skirt.rotation = Vector3(_skirt_x.x, 0.0, 0.05 * s * w)
-	_torso.rotation = Vector3(torso_pitch, torso_yaw, 0.0)
+	var stride_open := absf(s) * w
+	_skirt.rotation = Vector3(_skirt_x.x, 0.0, 0.0)
+	_skirt.scale = Vector3(1.0 + 0.08 * stride_open, 1.0 - 0.12 * stride_open, 1.0 + 0.08 * stride_open)   # 다리를 벌리면 자락이 퍼지며 들린다
+	_torso.rotation = Vector3(torso_pitch, torso_yaw, -hip_roll * 0.6)
 	_torso.scale.y = 1.0 + 0.015 * breath * idle
-	_head.rotation = Vector3(0.05 * w * sin(2.0 * _gait - 0.6) - torso_pitch * 0.4, -torso_yaw * 0.6, 0.0)
-	_arms[0].rotation = Vector3(arm_staff, 0.0, arm_spread)
-	_arms[1].rotation = Vector3(arm_free, 0.0, -arm_spread)
-	_staff.rotation = Vector3(staff_angle - arm_staff, 0.0, -arm_spread)   # 팔이 흔들려도 지팡이는 거의 똑바로
+	# 머리: 걸음에 살짝 늦게 끄덕 + 카메라 쪽을 조금 돌아봄 (얼굴이 보이게, 시전 중엔 정면)
+	var cam_local := to_local * Vector3(0, 0, 1)
+	var look_cam := clampf(atan2(cam_local.x, cam_local.z) * 0.4, -0.6, 0.6) * (1.0 - cw) * (1.0 - minf(kw, 1.0))
+	_head.rotation = Vector3(-0.08 + 0.05 * w * sin(2.0 * _gait - 0.6) - torso_pitch * 0.4, look_cam - torso_yaw * 0.6, hip_roll * 0.3)
+	_hat.rotation.x = -0.34 - 0.08 * w
+	_arms[0].rotation = Vector3(arm_staff, 0.0, arm_spread + flare_staff)
+	_arms[1].rotation = Vector3(arm_free, 0.0, -arm_spread - flare_free)
+	_arms[0].position.y = 0.18 + staff_bounce
+	# 지팡이: 팔이 흔들려도 거의 똑바로. 빠르게 휘두르는 순간엔 휘두르는 방향으로 납작하게 늘려 "번짐"(1~2프레임)
+	var staff_speed := absf(staff_angle - _staff_prev) / dt
+	_staff_prev = staff_angle
+	var striking := _cast_t > 0.05 and _cast_t < 0.2   # 번짐은 시전 타격 순간에만
+	var smear := clampf((staff_speed - 10.0) / 25.0, 0.0, 1.0) if striking else 0.0
+	_staff.rotation = Vector3(staff_angle - arm_staff, 0.0, -arm_spread - flare_staff)
+	_staff.scale = Vector3(1.0, 1.0 + 0.15 * smear, 1.0 + 1.5 * smear)
+	_orb_flare = maxf(0.0, _orb_flare - dt * 3.0)
+	_orb.scale = Vector3.ONE * (1.0 + 0.08 * sin(_idle_t * 6.0) + _orb_flare)   # 구슬이 은은하게 맥박, 시전 때 확
 	_hat_tip.rotation = Vector3(_hat_x.x, 0.0, _hat_z.x)
 
 	# 눈 깜빡임
@@ -481,11 +542,11 @@ func _set_flash() -> void:
 func hit(dir: Vector3) -> void:
 	_flash = 1.0
 	_squash.x = -0.15
-	_freeze = 0.07
-	# 멈칫이 끝나면 스프링이 이 속도로 튕겨 나간다 → 젖혀졌다 부드럽게 돌아온다
+	_freeze = HIT_FREEZE
+	# 멈칫이 끝나면 반동 스프링이 이 속도로 튕겨 나간다 → 맞은 방향으로 젖혀졌다 1~2번 출렁이며 돌아온다
 	var local := Basis(Vector3.UP, _yaw).inverse() * dir.normalized()
-	_pitch.y += local.z * 7.0
-	_roll.y -= local.x * 7.0
+	_hit_pitch.y += local.z * 7.0
+	_hit_roll.y -= local.x * 7.0
 
 
 func die(in_lava: bool) -> void:
@@ -510,6 +571,7 @@ func cast_pop() -> void:
 		return
 	_cast_t = 0.0
 	_squash.y += 1.2
+	_orb_flare = 0.6
 
 
 func _reset_motion(raw: Vector3, warp: int, yaw: float) -> void:
@@ -520,7 +582,12 @@ func _reset_motion(raw: Vector3, warp: int, yaw: float) -> void:
 	_yaw = yaw
 	_yaw_vel = 0.0
 	_walk_w = 0.0
-	_knock_w = 0.0
+	_walk_s = Vector2.ZERO
+	_knock_w = Vector2.ZERO
+	_dash_w = Vector2.ZERO
+	_cast_w = Vector2.ZERO
+	_hit_pitch = Vector2.ZERO
+	_hit_roll = Vector2.ZERO
 	_dash_t = -1.0
 	_dash_visual = Vector3.ZERO
 	_pitch = Vector2.ZERO
@@ -532,6 +599,7 @@ func _reset_motion(raw: Vector3, warp: int, yaw: float) -> void:
 
 func _start_dash(from: Vector3, to: Vector3) -> void:
 	_dash_t = 0.0
+	_squash.x = 0.08   # 예비동작: 웅크림
 	_dash_from = from - to
 	_dash_visual = _dash_from
 	_last_ghost = from

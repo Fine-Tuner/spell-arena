@@ -9,7 +9,7 @@ extends Node
 ## 옵션:
 ##   --demo-client   클라이언트처럼 30Hz 스냅샷 + 보간(SnapshotBuffer)을 거쳐 그린다 (보간 지연·끊김 확인)
 ##   --demo-zoom=4   카메라를 N배 확대해서 주인공을 따라간다 (모델 생김새 확인용. 실제 게임 크기가 아님)
-## 매 프레임 "[MOTION] 프레임 구간 발xy 머리xy 구슬xy 모델회전 시뮬방향 플래그 시뮬위치xy warp 화면크기" 줄을 출력한다
+## 매 프레임 "[MOTION] 프레임 구간 발xy 머리xy 구슬xy 모델회전 시뮬방향 플래그 시뮬위치xy warp 화면크기 왼발xy 오른발xy" 줄을 출력한다
 ## (화면 좌표 = 640×360 기준 픽셀). tools/capture_motion.sh가 읽는다.
 ##
 ## 녹화: tools/capture_motion.sh 저장폴더   (Movie Maker로 PNG 프레임 → 확대 GIF·밀착 인화지·떨림 수치)
@@ -191,7 +191,14 @@ func _trace(frame: Dictionary, seg: String) -> void:
 	var entry: Dictionary = frame["p"].get(HERO, {})
 	var pos: Vector2 = entry.get("pos", Vector2.ZERO)
 	var view_size := cam.get_viewport().get_visible_rect().size
-	print("[MOTION] %d %s %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %d %.2f %.2f %d %dx%d" % [
+	# 두 발(부츠)의 화면 위치 — 걸음이 화면에서 몇 픽셀 벌어지는지 (모델에 발이 없으면 발 위치 그대로)
+	var foot_nodes: Variant = model.get("_feet")
+	var fa := feet
+	var fb := feet
+	if foot_nodes is Array and (foot_nodes as Array).size() == 2:
+		fa = cam.unproject_position((foot_nodes[0] as Node3D).global_position)
+		fb = cam.unproject_position((foot_nodes[1] as Node3D).global_position)
+	print("[MOTION] %d %s %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %d %.2f %.2f %d %dx%d %.3f %.3f %.3f %.3f" % [
 		_frame_index, seg, feet.x, feet.y, head.x, head.y, orb.x, orb.y,
 		model.rotation.y, float(entry.get("f", 0.0)), int(entry.get("fl", 0)), pos.x, pos.y, int(entry.get("w", 0)),
-		view_size.x, view_size.y])
+		view_size.x, view_size.y, fa.x, fa.y, fb.x, fb.y])
