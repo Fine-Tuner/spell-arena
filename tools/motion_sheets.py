@@ -30,6 +30,8 @@ def load(out):
                 "feet": (float(p[3]), float(p[4])), "head": (float(p[5]), float(p[6])),
                 "orb": (float(p[7]), float(p[8])), "ry": float(p[9]), "f": float(p[10]), "fl": int(p[11]),
                 "view": p[15] if len(p) > 15 else "",
+                "fa": (float(p[16]), float(p[17])) if len(p) > 19 else None,
+                "fb": (float(p[18]), float(p[19])) if len(p) > 19 else None,
             })
     frames = sorted(n for n in os.listdir(os.path.join(out, "frames")) if n.endswith(".png"))
     # 녹화가 기록보다 먼저 시작될 수 있다 (장면 전환 전 프레임) → 끝을 맞춘다
@@ -91,9 +93,9 @@ CLOSEUPS = [("walk_right", 14, 1), ("turn180_walk_left", 0, 2), ("cast_idle", 16
             ("cast_walking", 12, 2), ("blink", 10, 1), ("hit_knockback", 26, 2), ("stop", 0, 2)]
 
 
-def closeups(out, rows, frames, offset, n=16, size=44, zoom=2):
-    """한 캐릭터를 8배(640×360 기준) 확대해서 16칸 = 다리·팔이 보이게"""
-    for seg, skip, step in CLOSEUPS:
+def closeups(out, rows, frames, offset, n=16, size=44, zoom=2, prefix="closeup_", segs=None):
+    """한 캐릭터를 확대해서 16칸 (zoom 2 = 640×360의 8배, zoom 1 = 녹화 그대로 2배 = 실제 게임 크기의 한 단계 확대)"""
+    for seg, skip, step in (segs or CLOSEUPS):
         rs = [r for r in rows if r["seg"] == seg][skip::step][:n]
         if not rs:
             continue
@@ -101,14 +103,14 @@ def closeups(out, rows, frames, offset, n=16, size=44, zoom=2):
         cols = 8
         sheet = Image.new("RGB", (cols * t, math.ceil(len(rs) / cols) * t + 14), (20, 16, 24))
         d = ImageDraw.Draw(sheet)
-        d.text((4, 2), "%s  every %d frame(s) @60fps, x8 of 640x360" % (seg, step), fill=(255, 220, 120))
+        d.text((4, 2), "%s  every %d frame(s) @60fps, x%d of 640x360" % (seg, step, SCALE * zoom), fill=(255, 220, 120))
         for k, r in enumerate(rs):
             img = Image.open(os.path.join(out, "frames", frames[r["i"] + offset]))
             fx, fy = r["feet"]
             tile = crop(img, fx, fy - UP + 4, size, size).resize((t, t), Image.NEAREST)
             sheet.paste(tile, ((k % cols) * t, 14 + (k // cols) * t))
             d.text(((k % cols) * t + 3, 14 + (k // cols) * t + 2), str(r["i"]), fill=(255, 255, 255))
-        sheet.save(os.path.join(out, "closeup_%s.png" % seg))
+        sheet.save(os.path.join(out, "%s%s.png" % (prefix, seg)))
 
 
 def wrap(a):
@@ -121,8 +123,9 @@ def metrics(out, rows):
     orb  = 구슬 - 발 (지팡이). 같은 방식
     feet = 발 위치 (화면). a=2차 차분(가속·튐)
     rot  = 모델 회전 프레임당 변화(도)
+    step = 두 부츠 사이 화면 거리의 (최대 - 최소) px = 걸음이 화면에서 보이는 크기
     """
-    lines = ["seg                 n  relD_max relJ_max relJ_rms | orbD_max orbJ_max | feetA_max | rot_max(deg/f) pops"]
+    lines = ["seg                 n  relD_max relJ_max relJ_rms | orbD_max orbJ_max | feetA_max | rot_max(deg/f) pops | step_px"]
     segs = []
     for r in rows:
         if r["seg"] not in segs:
@@ -155,9 +158,11 @@ def metrics(out, rows):
         if seg != "ALL":
             total_pops += pops
         rms = math.sqrt(sum(m * m for m in mags(relJ)) / max(len(relJ), 1))
-        lines.append("%-18s %3d  %7.2f %8.2f %8.3f | %8.2f %8.2f | %9.2f | %8.1f %9d" % (
+        seps = [math.hypot(r["fa"][0] - r["fb"][0], r["fa"][1] - r["fb"][1]) for r in rs if r.get("fa")]
+        step = (max(seps) - min(seps)) if seps else 0.0
+        lines.append("%-18s %3d  %7.2f %8.2f %8.3f | %8.2f %8.2f | %9.2f | %8.1f %9d | %6.1f" % (
             seg, len(rs), max(mags(relD)), max(mags(relJ)), rms, max(mags(orbD)), max(mags(orbJ)),
-            max(mags(feetA)), max(rot), pops))
+            max(mags(feetA)), max(rot), pops, step))
     lines.append("pops = 몸(머리-발) 2차 차분 > 0.8px 이거나 회전 > 20도/프레임인 프레임 수 (합계 %d)" % total_pops)
     text = "\n".join(lines)
     with open(os.path.join(out, "metrics.txt"), "w") as f:
@@ -193,6 +198,10 @@ def main():
     follow_gif(out, rows, frames, offset)
     follow_gif(out, rows, frames, offset, "closeup.gif", (52, 52), 3)
     closeups(out, rows, frames, offset)
+    # 실제 게임 크기 확인용 (녹화 프레임 그대로 = 640×360의 2배, 추가 확대 없음): 걸음이 정말 읽히는지
+    follow_gif(out, rows, frames, offset, "walk_real.gif", (90, 64), 1)
+    closeups(out, rows, frames, offset, n=24, size=40, zoom=1, prefix="real_",
+             segs=[("walk_right", 14, 1), ("walk_diag", 10, 1), ("walk_again", 0, 1)])
 
 
 if __name__ == "__main__":
