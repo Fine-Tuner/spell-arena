@@ -54,6 +54,9 @@ func play_event(ev: Dictionary) -> void:
 	match ev["type"]:
 		"hit":
 			_add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.25, "color": Color.WHITE, "size": 12.0})
+			if ev.get("crit", false):  # 치명타: 큰 금색 고리 + 글자
+				_add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.4, "color": Look.CRIT_COLOR, "size": 24.0})
+				_add_effect({"kind": "text", "pos": ev["pos"], "life": 0.8, "color": Look.CRIT_COLOR, "text": Look.CRIT_TEXT})
 		"clash":
 			_add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.35, "color": Color("#ffb347"), "size": 16.0})
 		"fizzle":
@@ -185,3 +188,9 @@ func _draw_effect(e: Dictionary) -> void:
 		"ring":
 			var size: float = e["size"]
 			draw_arc(e["pos"], lerpf(size * 0.3, size, k), 0.0, TAU, 20, Color(e["color"], (1.0 - k) * e["color"].a), 2.0)
+		"text":
+			var text: String = e["text"]
+			var w := Look.FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			var at := (e["pos"] as Vector2) + Vector2(-w / 2.0, -16.0 - k * 10.0)
+			draw_string_outline(Look.FONT, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0, 1.0 - k))
+			draw_string(Look.FONT, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(e["color"], 1.0 - k))

@@ -45,6 +45,13 @@ func burst(pos: Vector3, color: Color, amount: int = 14, speed: float = 3.0, lif
 	_free_after(p, lifetime + 0.2)
 
 
+## 치명타(강타): 금빛 가루가 크게 터지고, 맞은 방향으로 한 번 더 길게 뿜어진다
+func crit_burst(pos: Vector3, dir: Vector3) -> void:
+	burst(pos, Look.CRIT_COLOR, 26, 6.0, 0.6, Vector3.UP, 180.0, -7.0, 1.5)
+	burst(pos, Look.CRIT_COLOR, 14, 8.0, 0.45, dir + Vector3.UP * 0.3, 25.0, -4.0, 1.2)
+	burst(pos, Look.CRIT_SPARK, 10, 3.0, 0.3, Vector3.UP, 180.0, 0.0, 1.8)
+
+
 ## 투사체 꼬리 (투사체 노드에 붙인다). 파티클은 월드에 남아서 꼬리처럼 보인다
 static func trail(color: Color) -> CPUParticles3D:
 	var p := _particles(color, 0.8)

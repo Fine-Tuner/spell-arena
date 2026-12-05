@@ -167,13 +167,20 @@ func play_event(ev: Dictionary) -> void:
 			if model:
 				model.hit(dir3)
 			var c: Color = Look.SPELL_COLORS.get(int(ev.get("spell", 0)), Color.WHITE)
+			var crit: bool = ev.get("crit", false)   # 치명타: 금빛 별 + 큰 숫자 + 더 센 흔들림
 			_fx.burst(to3d(ev["pos"], 0.6), c, 16, 4.0, 0.4, dir3 + Vector3.UP * 0.5, 50.0)
 			_fx.burst(to3d(ev["pos"], 0.6), Color.WHITE, 6, 2.0, 0.2)
 			_overlay.add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.25, "color": Color.WHITE, "size": 14.0})
-			if int(_frame.get("ph", 0)) == Tuning.Phase.FIGHT:
-				_overlay.add_effect({"kind": "number", "pos": ev["pos"], "life": 0.7, "color": c.lightened(0.4), "text": str(roundi(ev.get("dmg", 0.0)))})
+			if crit:
+				_fx.crit_burst(to3d(ev["pos"], 0.7), dir3)
+				_overlay.add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.4, "color": Look.CRIT_COLOR, "size": 28.0})
+				_overlay.add_effect({"kind": "stars", "pos": ev["pos"], "life": 0.45, "color": Look.CRIT_COLOR, "seed": randi()})
+			var fight := int(_frame.get("ph", 0)) == Tuning.Phase.FIGHT
+			if fight or crit:  # 대기실은 데미지가 없으니 숫자 없이 "치명타!"만
+				_overlay.add_effect({"kind": "number", "pos": ev["pos"], "life": 0.9 if crit else 0.7, "crit": crit,
+					"color": Look.CRIT_COLOR if crit else c.lightened(0.4), "text": str(roundi(ev.get("dmg", 0.0))) if fight else ""})
 			if ev["id"] == _me or ev.get("by", 0) == _me:
-				shake(2.0)
+				shake(4.0 if crit else 2.0)
 		"clash":
 			_fx.burst(to3d(ev["pos"], 0.55), Color("#ffb347"), 20, 3.5, 0.45)
 			_overlay.add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.35, "color": Color("#ffb347"), "size": 18.0})

@@ -24,9 +24,18 @@ var players: Dictionary[int, PlayerState] = {}
 var projectiles: Array[Projectile] = []
 var roster_dirty := true       ## 명단(이름·점수·골드 등)이 바뀌었음 → 호스트가 다시 보낸다
 
+## 치명타 주사위. 호스트의 Sim만 굴리고 결과는 hit 이벤트("crit")로 알린다 → 화면마다 결과가 같다.
+## Sim 전용 RNG라 테스트에서 rng.seed를 고정하면 매번 같은 순서로 터진다.
+var rng := RandomNumberGenerator.new()
+var crit_chance := Tuning.CRIT_CHANCE   ## 테스트·개발용으로 바꿀 수 있다 (0 = 절대 안 터짐, 1 = 항상)
+
 var _events: Array[Dictionary] = []
 var _next_projectile_id := 1
 var _deaths := 0               ## 이번 라운드 사망자 수
+
+
+func _init() -> void:
+	rng.randomize()
 
 
 # ─────────────────────────── 플레이어 관리 ───────────────────────────
@@ -427,13 +436,24 @@ func _reflect(proj: Projectile, by: PlayerState) -> void:
 	_emit("reflect", {"id": by.id, "pos": proj.position})
 
 
-## 피격: 넉백 + (전투 중이면) 데미지 + 처치 크레딧 기록
+## 피격: 넉백 + (전투 중이면) 데미지 + 처치 크레딧 기록.
+## 치명타는 맞는 순간 굴린다 (반사된 투사체도 여기서 굴린다). 대기실에서도 터진다 (넉백만, 연습용)
 func _hit(victim: PlayerState, attacker_id: int, dir: Vector2, damage: float, knockback: float, spell: int) -> void:
+	var crit := _roll_crit()
+	if crit:
+		damage *= Tuning.CRIT_DAMAGE_MULT
+		knockback *= Tuning.CRIT_KNOCKBACK_MULT
 	victim.knock(dir, knockback)
 	if damage_enabled():
 		victim.hp = maxf(0.0, victim.hp - damage)
 	victim.last_hitter = attacker_id
-	_emit("hit", {"id": victim.id, "by": attacker_id, "pos": victim.position, "dir": dir, "dmg": damage, "spell": spell})
+	_emit("hit", {"id": victim.id, "by": attacker_id, "pos": victim.position, "dir": dir, "dmg": damage, "spell": spell, "crit": crit})
+
+
+func _roll_crit() -> bool:
+	if crit_chance <= 0.0:
+		return false
+	return crit_chance >= 1.0 or rng.randf() < crit_chance
 
 
 # ─────────────────────────── 내보내기 ───────────────────────────

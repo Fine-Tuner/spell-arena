@@ -173,6 +173,18 @@ def make():
     n = len(t_axis(0.04))
     save("click", square(slide(900, 600, n), 0.5) * envelope(n, 0.001, 1.0), 0.35)
 
+    # 치명타(강타): 쾅! (피격보다 낮고 긴 타격 + 날카로운 깨짐) + 칭~ (반짝이는 금속음, 솔→도)
+    # 맨 뒤에 둔다: 노이즈 난수(rng)를 앞 소리들과 같은 순서로 써야 기존 소리 파일이 그대로 유지된다
+    n = len(t_axis(0.5))
+    boom = triangle(slide(340, 42, n, 2.5)) * envelope(n, 0.001, 2.4)
+    crack = lowpass(noise(slide(9000, 1200, n)), slide(8000, 1500, n)) * envelope(n, 0.001, 7.0)
+    delay = len(t_axis(0.03))
+    m = n - delay
+    ting_f = np.concatenate([np.full(len(t_axis(0.06)), 1568.0), np.full(m - len(t_axis(0.06)), 2093.0)])
+    ting = (square(ting_f, 0.25) * 0.6 + square(ting_f * 1.006, 0.5) * 0.4) * envelope(m, 0.002, 2.2)
+    ting = np.concatenate([np.zeros(delay), ting])
+    save("crit", boom * 0.9 + crack * 0.55 + ting * 0.35, 0.95)
+
 
 if __name__ == "__main__":
     make()
