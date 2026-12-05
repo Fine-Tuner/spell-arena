@@ -10,6 +10,7 @@ const SOUNDS := {
 	"reflect": preload("res://assets/sfx/reflect.wav"),
 	"blink": preload("res://assets/sfx/blink.wav"),
 	"hit": preload("res://assets/sfx/hit.wav"),
+	"crit": preload("res://assets/sfx/crit.wav"),
 	"clash": preload("res://assets/sfx/clash.wav"),
 	"death": preload("res://assets/sfx/death.wav"),
 	"shrink": preload("res://assets/sfx/shrink.wav"),
@@ -81,7 +82,11 @@ func on_event(ev: Dictionary, me: int) -> void:
 		"blink":
 			play("blink", vol)
 		"hit":
-			play("hit", 0.0 if mine or int(ev.get("by", 0)) == me else -3.0, 1.15 if mine else 1.0)
+			var involved := mine or int(ev.get("by", 0)) == me
+			if ev.get("crit", false):  # 치명타: 쾅-칭! (일반 피격 소리 대신, 내가 관련되면 더 크게)
+				play("crit", 1.0 if involved else -2.0)
+			else:
+				play("hit", 0.0 if involved else -3.0, 1.15 if mine else 1.0)
 		"clash":
 			play("clash", -2.0)
 		"reflect":

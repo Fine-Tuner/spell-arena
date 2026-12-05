@@ -97,14 +97,31 @@ func _draw_effect(e: Dictionary) -> void:
 		"ring":
 			_ground_ring(e["pos"], lerpf(e["size"] * 0.3, e["size"], k), Color(c, (1.0 - k) * c.a), 2.0)
 		"number":
-			# 피해량 숫자: 위로 떠오르며 사라진다
+			# 피해량 숫자: 위로 떠오르며 사라진다. 치명타는 굵은 2배 크기 + 위에 "치명타!"
 			var p := view.project(e["pos"], 1.6 + k * 0.8).round()
-			var font := Look.FONT
-			var text: String = e["text"]
-			var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			var alpha := clampf(2.0 - k * 2.0, 0.0, 1.0)
-			draw_string_outline(font, p - Vector2(w / 2.0, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0, alpha))
-			draw_string(font, p - Vector2(w / 2.0, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(c, alpha))
+			if not e.get("crit", false):
+				_centered_text(Look.FONT, 11, e["text"], p, Color(c, alpha), alpha)
+				return
+			# 처음 0.08초는 하얗게 번쩍 → 금색
+			var col := Color(Look.CRIT_SPARK, alpha) if e["age"] < 0.08 else Color(c, alpha)
+			var text: String = e["text"]
+			if text != "":
+				_centered_text(Look.FONT_BOLD, 22, text, p + Vector2(0, 6), col, alpha)
+			_centered_text(Look.FONT_BOLD, 11, Look.CRIT_TEXT, p - Vector2(0, 14 if text != "" else 0), col, alpha)
+		"stars":
+			# 치명타: 가운데 큰 별이 번쩍이고, 작은 별들이 사방으로 튄다 (도트처럼 1픽셀 선으로)
+			var center := view.project(e["pos"], 0.8).round()
+			var alpha := 1.0 - k
+			_pixel_star(center, roundi(lerpf(11.0, 2.0, k)), Color(Look.CRIT_SPARK, alpha))
+			var rng := RandomNumberGenerator.new()
+			rng.seed = e["seed"]
+			var spread := 1.0 - pow(1.0 - k, 3.0)   # 처음에 빨리 퍼지고 점점 느려짐
+			for i in 7:
+				var angle := TAU * i / 7.0 + rng.randf_range(-0.35, 0.35)
+				var dist := rng.randf_range(16.0, 30.0) * spread
+				var pos := center + Vector2.from_angle(angle) * dist * Vector2(1.0, 0.75) - Vector2(0, k * 6.0)
+				_pixel_star(pos.round(), 3 if k < 0.6 else 2, Color(c, alpha))
 		"bolt":
 			var from := view.project(e["from"], 0.55)
 			var to := view.project(e["to"], 0.55)
@@ -117,6 +134,24 @@ func _draw_effect(e: Dictionary) -> void:
 			pts.append(to)
 			draw_polyline(pts, Color(c, (1.0 - k) * 0.7), 5.0)
 			draw_polyline(pts, Color(1, 1, 0.85, 1.0 - k * 0.5), 2.0)
+
+
+## 가운데 정렬 글자 + 검은 테두리 (p = 글자 기준선 가운데)
+func _centered_text(font: Font, size: int, text: String, p: Vector2, color: Color, alpha: float) -> void:
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var at := (p - Vector2(w / 2.0, 0)).round()
+	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 3, Color(0, 0, 0, alpha))
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+
+## 픽셀 별 (✦ 모양): 가로·세로 1픽셀 팔 + 짧은 대각선. arm = 팔 길이(픽셀)
+func _pixel_star(center: Vector2, arm: int, color: Color) -> void:
+	draw_rect(Rect2(center + Vector2(-arm, 0), Vector2(arm * 2 + 1, 1)), color)
+	draw_rect(Rect2(center + Vector2(0, -arm), Vector2(1, arm * 2 + 1)), color)
+	var diag := floori(arm / 3.0)
+	for i in range(1, diag + 1):
+		for s: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			draw_rect(Rect2(center + s * i, Vector2.ONE), color)
 
 
 ## 바닥에 납작하게 누운 원 (카메라가 기울어서 타원으로 보인다)

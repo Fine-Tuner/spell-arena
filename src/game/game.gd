@@ -66,6 +66,8 @@ func _ready() -> void:
 
 	if multiplayer.is_server():
 		_sim = Sim.new()
+		if DevArgs.value("crit-chance") != "":  # 개발용: 치명타 확률 강제 (1 = 매번 터짐, 연출 확인용)
+			_sim.crit_chance = DevArgs.value("crit-chance").to_float()
 		_sim.add_player(multiplayer.get_unique_id(), Net.player_name, Net.platform)
 		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 		for i in DevArgs.value("bots").to_int():
@@ -377,6 +379,7 @@ func _fx_demo() -> void:
 	var c := Tuning.ARENA_CENTER
 	var me := multiplayer.get_unique_id()
 	_view.play_event({"type": "hit", "id": me, "by": 0, "pos": c + Vector2(-90, -40), "dir": Vector2.RIGHT, "spell": Tuning.Spell.FIREBALL})
+	_view.play_event({"type": "hit", "id": 0, "by": me, "pos": c + Vector2(-25, 15), "dir": Vector2.LEFT, "dmg": 12.0, "spell": Tuning.Spell.FIREBALL, "crit": true})
 	_view.play_event({"type": "clash", "pos": c + Vector2(0, -70)})
 	_view.play_event({"type": "lightning", "from": c + Vector2(-130, 50), "to": c + Vector2(-30, 70)})
 	_view.play_event({"type": "blink", "from": c + Vector2(50, 50), "to": c + Vector2(110, 20)})

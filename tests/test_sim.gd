@@ -10,6 +10,7 @@ var t  ## 테스트 러너 (check 함수 제공)
 
 func _sim(count: int) -> Sim:
 	var sim := Sim.new()
+	sim.crit_chance = 0.0  # 치명타는 운이라 기본 테스트에서는 끈다 (치명타 테스트에서만 켠다)
 	for i in count:
 		sim.add_player(i + 1, "P%d" % (i + 1), Tuning.Platform.PC)
 	return sim
@@ -238,6 +239,96 @@ func test_reflect_blocks_lightning() -> void:
 	_cast(sim, 1, Tuning.Spell.LIGHTNING, _player(sim, 2).position)
 	sim.step(DT)
 	t.check(_player(sim, 2).hp == Tuning.PLAYER_MAX_HP, "반사막은 번개도 막음")
+
+
+# ─────────────────────────── 치명타 ───────────────────────────
+
+## 이벤트 중 첫 hit (없으면 빈 Dictionary)
+func _first_hit(events: Array[Dictionary]) -> Dictionary:
+	for e in events:
+		if e["type"] == "hit":
+			return e
+	return {}
+
+
+## 1번이 2번에게 spell을 쏘고, 맞은 직후 상태와 2초 뒤 밀려난 거리를 잰다
+func _crit_duel(spell: int, chance: float) -> Dictionary:
+	var sim := _duel(80.0 if spell == Tuning.Spell.LIGHTNING else 100.0)
+	sim.phase = Tuning.Phase.FIGHT
+	sim.crit_chance = chance
+	var target := _player(sim, 2)
+	var start := target.position
+	_cast(sim, 1, spell, target.position)
+	var hit := {}
+	for i in Tuning.TICK_RATE * 2:
+		sim.step(DT)
+		hit = _first_hit(sim.take_events())
+		if not hit.is_empty():
+			break
+	var result := {"hit": hit, "hp": target.hp, "kv": target.knock_velocity.length()}
+	_run(sim, 2.0)
+	result["pushed"] = target.position.x - start.x
+	return result
+
+
+func test_crit_hits_harder() -> void:
+	for spell: int in [Tuning.Spell.FIREBALL, Tuning.Spell.LIGHTNING]:
+		var label: String = Tuning.SPELLS[spell]["name"]
+		var normal := _crit_duel(spell, 0.0)
+		var crit := _crit_duel(spell, 1.0)
+		t.check(not normal["hit"].is_empty() and not crit["hit"].is_empty(), "%s: 둘 다 맞아야 함" % label)
+		if normal["hit"].is_empty() or crit["hit"].is_empty():
+			continue
+		t.check(normal["hit"].get("crit") == false, "%s: 일반 피격 이벤트에 crit=false" % label)
+		t.check(crit["hit"].get("crit") == true, "%s: 치명타 이벤트에 crit=true" % label)
+		var kv_ratio: float = crit["kv"] / normal["kv"]
+		t.check(absf(kv_ratio - Tuning.CRIT_KNOCKBACK_MULT) < 0.01, "%s: 넉백 속도 ×%.1f (실제 ×%.2f)" % [label, Tuning.CRIT_KNOCKBACK_MULT, kv_ratio])
+		var dmg_normal: float = Tuning.PLAYER_MAX_HP - normal["hp"]
+		var dmg_crit: float = Tuning.PLAYER_MAX_HP - crit["hp"]
+		t.check(absf(dmg_crit - dmg_normal * Tuning.CRIT_DAMAGE_MULT) < 0.01, "%s: 데미지 ×%.1f (%.1f → %.1f)" % [label, Tuning.CRIT_DAMAGE_MULT, dmg_normal, dmg_crit])
+		t.check(absf(float(crit["hit"]["dmg"]) - dmg_crit) < 0.01, "%s: 이벤트 dmg = 실제 들어간 데미지" % label)
+		t.check(crit["pushed"] > normal["pushed"] + 30.0, "%s: 치명타는 훨씬 멀리 밀림 (%.0f vs %.0f)" % [label, crit["pushed"], normal["pushed"]])
+
+
+func test_reflected_projectile_can_crit() -> void:
+	var sim := _duel(140.0)
+	sim.phase = Tuning.Phase.FIGHT
+	sim.crit_chance = 1.0
+	_cast(sim, 2, Tuning.Spell.REFLECT, _player(sim, 2).position)
+	_cast(sim, 1, Tuning.Spell.FIREBALL, _player(sim, 2).position)
+	var hit := {}
+	for i in Tuning.TICK_RATE * 2:
+		sim.step(DT)
+		hit = _first_hit(sim.take_events())
+		if not hit.is_empty():
+			break
+	t.check(hit.get("id") == 1 and hit.get("by") == 2, "반사된 화염구가 쏜 사람에게 맞음")
+	t.check(hit.get("crit") == true, "반사된 투사체도 맞는 순간 치명타를 굴림")
+
+
+func test_crit_rate_matches_chance_with_seed() -> void:
+	var counts: Array[int] = []
+	var sequences: Array[String] = []
+	for run in 2:
+		var sim := _sim(2)
+		sim.crit_chance = Tuning.CRIT_CHANCE
+		sim.rng.seed = 20261205
+		var crits := 0
+		var sequence := ""
+		for i in 2000:
+			sim._hit(sim.players[2], 1, Vector2.RIGHT, 1.0, 1.0, Tuning.Spell.FIREBALL)
+			var crit: bool = _first_hit(sim.take_events())["crit"]
+			crits += 1 if crit else 0
+			sequence += "X" if crit else "."
+		counts.append(crits)
+		sequences.append(sequence)
+	var rate := counts[0] / 2000.0
+	t.check(absf(rate - Tuning.CRIT_CHANCE) < 0.03, "치명타 비율 ≈ CRIT_CHANCE (%.0f%%, 실제 %.1f%%)" % [Tuning.CRIT_CHANCE * 100.0, rate * 100.0])
+	t.check(sequences[0] == sequences[1], "같은 seed면 같은 순서로 터짐 (테스트 재현 가능)")
+	var never := _sim(2)
+	for i in 200:
+		never._hit(never.players[2], 1, Vector2.RIGHT, 1.0, 1.0, Tuning.Spell.FIREBALL)
+	t.check(not never.take_events().any(func(e: Dictionary) -> bool: return e["crit"]), "crit_chance = 0이면 절대 안 터짐")
 
 
 # ─────────────────────────── 용암 · 사망 · 축소 ───────────────────────────

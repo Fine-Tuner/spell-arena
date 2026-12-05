@@ -16,6 +16,11 @@ const SPELL_COLORS := {
 	Tuning.Spell.BLINK: Color("#7dffd8"),
 }
 
+## 치명타(강타) 연출: 금색 별 + 큰 숫자. 번개(연노랑)와 헷갈리지 않게 더 진한 금색
+const CRIT_COLOR := Color("#ffc21a")
+const CRIT_SPARK := Color("#fff6c8")   ## 별 가운데 반짝임
+const CRIT_TEXT := "치명타!"
+
 const SPELL_DESCRIPTIONS := {
 	Tuning.Spell.FIREBALL: "직선으로 날아가 맞으면 밀쳐낸다",
 	Tuning.Spell.LIGHTNING: "짧은 사거리, 즉시 강하게 밀친다",
