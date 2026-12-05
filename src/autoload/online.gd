@@ -19,6 +19,8 @@ const EXTRA_CHANNELS := [MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED, Multi
 const CONNECT_TIMEOUT := 12.0
 
 var lobby_url := DEFAULT_LOBBY_URL
+## 테스트용: 직접 연결을 쓰지 않고 TURN 중계로만 연결 (--relay-only / 웹 주소 ?relay=1)
+var relay_only := false
 var room_code := ""
 var rooms: Array = []
 var in_room := false
@@ -38,10 +40,12 @@ var _connect_timer := 0.0                ## 참가자: 방장과 연결될 때�
 func _ready() -> void:
 	if DevArgs.value("lobby") != "":
 		lobby_url = DevArgs.value("lobby")
+	relay_only = DevArgs.has("relay-only")
 	if OS.has_feature("web"):  # 웹: 주소 뒤 ?lobby=ws://... 로 로비를 바꿀 수 있다 (로컬 테스트용)
 		var from_query: Variant = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('lobby') || ''", true)
 		if from_query is String and from_query != "":
 			lobby_url = from_query
+		relay_only = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('relay') === '1'", true) == true
 	multiplayer.connected_to_server.connect(_on_connected_to_host)
 
 
@@ -186,7 +190,10 @@ func _on_connected_to_host() -> void:
 
 func _create_connection(peer_id: int) -> void:
 	var conn := WebRTCPeerConnection.new()
-	var err := conn.initialize({"iceServers": _ice})
+	var config := {"iceServers": _ice}
+	if relay_only:
+		config["iceTransportPolicy"] = "relay"
+	var err := conn.initialize(config)
 	if err != OK:
 		room_failed.emit("WebRTC를 시작하지 못했어요 (%s)" % error_string(err))
 		return

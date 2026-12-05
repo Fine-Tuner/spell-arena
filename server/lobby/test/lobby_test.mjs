@@ -93,9 +93,15 @@ check(!list3.rooms.some((x) => x.code === hosted.code), "닫힌 방은 목록에
 
 const lonely = client();
 await lonely.opened;
-lonely.send({ t: "quick", name: "혼자" });
-const none = await lonely.next("quick_none");
-check(!!none, "빠른 시작인데 방이 없으면 quick_none");
+lonely.send({ t: "list" });
+const before = await lonely.next("rooms");
+if (before.rooms.length === 0) {
+	lonely.send({ t: "quick", name: "혼자" });
+	const none = await lonely.next("quick_none");
+	check(!!none, "빠른 시작인데 방이 없으면 quick_none");
+} else {
+	console.log(`skip quick_none 확인 (다른 방 ${before.rooms.length}개가 열려 있음 — 실서버)`);
+}
 
 guest.ws.close();
 lonely.ws.close();

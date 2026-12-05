@@ -5,6 +5,7 @@ class_name DevArgs
 ##   --online-host        온라인 방 만들기 (--lobby=ws://127.0.0.1:8787/ws 로 로컬 로비 사용)
 ##   --online-quick       온라인 빠른 시작
 ##   --online-join=CODE   온라인 방 코드로 참가
+##   --relay-only         (온라인) 직접 연결 없이 TURN 중계로만 연결 (휴대폰 데이터 상황 흉내)
 ##   --host               (개발용 IP 접속) 실행하자마자 방 만들기
 ##   --join=127.0.0.1     실행하자마자 참가
 ##   --bot                내 캐릭터를 AI(BotBrain)가 조종

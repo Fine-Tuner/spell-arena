@@ -61,7 +61,8 @@
 - [x] M7-3 온라인 로비 화면: 빠른 시작 / 방 만들기 / 방 목록 / 코드로 참가 / 혼자 연습, 게임 중 방 코드 표시
 - [x] M7-4 웹 버전 빌드 + GitHub Pages 배포 → https://fine-tuner.github.io/spell-arena/
 - [x] M7-5 로비 서버 실제 배포 → wss://spell-arena-lobby.fine-tuner.workers.dev/ws + 인터넷 대전 확인
-- [ ] M7-6 TURN 중계 (휴대폰 데이터 등 직접 연결이 막힌 네트워크 대비)
+- [ ] M7-6 TURN 중계 (휴대폰 데이터 등 직접 연결이 막힌 네트워크 대비) — 서버 코드 준비 완료, 유저가 Cloudflare 대시보드에서 TURN 키 생성 → 비밀값 등록 대기
+- [x] M7-7 유령 방 정리: 방장이 20초 동안 소식이 없으면(탭이 갑자기 닫힘 등) 방 목록에서 지우고 소켓 정리
 - 나중: 방장 이어받기(방장이 나가도 방 유지)
 
 ## 다음 후보 (유저가 플레이해 본 뒤 우선순위 결정)
@@ -123,5 +124,7 @@
 - M7-3 로비 화면: 빠른 시작(노란색) / 방 만들기 / 방 코드 4글자로 참가 / 혼자 연습(봇) / 열린 방 목록(3초마다 갱신, 인원·대기 중·경기 중, 꽉 찬 방은 비활성). IP 입력칸 제거(개발 옵션으로만). 방장 대기실 안내에 방 코드 표시
 - M7-4 웹: 내보내기 설정(스레드 없음 → 특수 헤더 불필요, 모바일 텍스처 포함, WebRTC 확장 제외), 엔진 37.7MB+데이터 3.5MB. 웹·모바일은 비정수 확대(정수 확대는 검은 여백). `?lobby=` 주소로 로비 바꾸기. 브라우저(웹) ↔ 맥 앱 방장 WebRTC 혼합 대전 확인(로컬 로비, ping 8ms). `tools/deploy_web.sh`로 gh-pages 배포
 - M7-5 배포: Cloudflare 계정(유저) + workers.dev 하위 도메인 fine-tuner(유저 선택) → `npx wrangler deploy` (server/lobby). 실서버 로비 테스트 15개 통과, 게임 2개 실서버 경유 대전, 내보낸 맥 앱 온라인 참가, GitHub Pages 웹 ↔ 맥 방장 대전(ping 17ms) 확인. 윈도우 zip에 WebRTC dll 포함, 안내 파일은 영문 이름(HOW-TO-PLAY.txt)으로. 릴리스 "프로토타입 0.2 (온라인 대전)"
+- M7-6 준비: 로비가 Cloudflare TURN `credentials/generate-ice-servers`(24시간)로 STUN+TURN 목록을 내려줌(키 없으면 STUN만). 중계만 쓰는 테스트 옵션 `--relay-only` / 웹 `?relay=1`. (wrangler 로그인 토큰엔 TURN 키 생성 권한이 없어서 대시보드에서 생성 필요)
+- M7-7 유령 방: 브라우저 테스트 뒤 남은 방이 실서버 목록에 남아 있던 문제 → 방장 하트비트(2초마다 update) 기준 20초 만료. 실서버 테스트 4회 연속 통과
 - M6-3 방 자동 찾기: 호스트가 1초마다 UDP 브로드캐스트(포트 24681)로 알림 → 메뉴에 "OO의 방 (N명) 참가" 버튼. 맥은 255.255.255.255가 막혀서 대역 브로드캐스트(예: 192.168.0.255)도 함께 보냄. 방 id로 중복 제거
   - 빌드 명령: `godot --headless --path . --export-release "Windows Desktop" build/windows/SpellArena.exe` / `"macOS" build/macos/SpellArena.zip`

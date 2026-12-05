@@ -30,6 +30,9 @@
 const MAX_PLAYERS = 6;
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // 헷갈리는 I, O 제외
 const MAX_NAME = 12;
+// 방장은 게임 중 2초마다 update를 보낸다. 이만큼 소식이 없으면 끊긴 방(유령 방)으로 보고 지운다
+// (브라우저 탭이 갑자기 닫히면 웹소켓 종료가 서버에 늦게 전달되거나 안 될 수 있다)
+const STALE_MS = 20000;
 
 export default {
 	async fetch(request, env) {
@@ -67,6 +70,10 @@ export class Lobby {
 			return;
 		}
 		const me = ws.deserializeAttachment() || {};
+		if (me.host && me.room) {
+			me.room.seen = Date.now(); // 방장의 모든 메시지가 "살아 있음" 신호
+			ws.serializeAttachment(me);
+		}
 		switch (msg.t) {
 			case "list":
 				send(ws, { t: "rooms", rooms: this.listRooms() });
@@ -122,7 +129,7 @@ export class Lobby {
 		const code = this.newCode();
 		const name = cleanName(msg.name);
 		const roomName = cleanName(msg.room) || `${name}의 방`;
-		const next = { code, id: 1, name, host: true, room: { name: roomName, players: 1, max: MAX_PLAYERS, playing: false, nextId: 2 } };
+		const next = { code, id: 1, name, host: true, room: { name: roomName, players: 1, max: MAX_PLAYERS, playing: false, nextId: 2, seen: Date.now() } };
 		ws.serializeAttachment(next);
 		send(ws, { t: "hosted", code, id: 1, ice: await this.iceServers() });
 	}
@@ -162,6 +169,7 @@ export class Lobby {
 		const rooms = [];
 		for (const s of this.ctx.getWebSockets()) {
 			const a = att(s);
+			if (a.host && a.code && this.isStale(s, a)) continue;
 			if (a.host && a.code) {
 				rooms.push({ code: a.code, name: a.room.name, host: a.name, players: a.room.players, max: a.room.max, playing: a.room.playing });
 			}
@@ -174,7 +182,19 @@ export class Lobby {
 	}
 
 	hostOf(code) {
-		return this.ctx.getWebSockets().find((s) => att(s).code === code && att(s).host);
+		const host = this.ctx.getWebSockets().find((s) => att(s).code === code && att(s).host);
+		return host && !this.isStale(host, att(host)) ? host : undefined;
+	}
+
+	// 오래 소식 없는 방장 소켓이면 방을 닫고 소켓도 정리한다
+	isStale(ws, a) {
+		const seen = (a.room && a.room.seen) || 0;
+		if (Date.now() - seen < STALE_MS) return false;
+		this.leave(ws);
+		try {
+			ws.close(1001, "stale");
+		} catch {}
+		return true;
 	}
 
 	newCode() {
@@ -187,26 +207,26 @@ export class Lobby {
 		return "ZZZZ";
 	}
 
-	// STUN(무료·무제한) + TURN(설정돼 있으면 Cloudflare TURN 임시 자격증명)
+	// STUN(무료·무제한) + TURN 중계(설정돼 있으면 Cloudflare TURN 임시 자격증명, 24시간)
+	// TURN은 휴대폰 데이터처럼 "직접 연결"이 막힌 네트워크에서 대신 데이터를 전달해 준다 (매달 1,000GB 무료)
 	async iceServers() {
-		const servers = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
+		const fallback = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
 		const keyId = this.env.TURN_KEY_ID;
 		const token = this.env.TURN_KEY_API_TOKEN;
-		if (keyId && token) {
-			try {
-				const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${keyId}/credentials/generate`, {
-					method: "POST",
-					headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-					body: JSON.stringify({ ttl: 86400 }),
-				});
-				if (res.ok) {
-					const data = await res.json();
-					const turn = data.iceServers;
-					if (turn) servers.push(...(Array.isArray(turn) ? turn : [turn]));
-				}
-			} catch {}
-		}
-		return servers;
+		if (!keyId || !token) return fallback;
+		try {
+			const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${keyId}/credentials/generate-ice-servers`, {
+				method: "POST",
+				headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+				body: JSON.stringify({ ttl: 86400 }),
+			});
+			if (res.ok) {
+				const data = await res.json();
+				const servers = Array.isArray(data.iceServers) ? data.iceServers : data.iceServers ? [data.iceServers] : [];
+				if (servers.length > 0) return servers;
+			}
+		} catch {}
+		return fallback;
 	}
 }
 
