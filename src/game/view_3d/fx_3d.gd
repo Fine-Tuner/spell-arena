@@ -64,10 +64,7 @@ static func trail(color: Color) -> CPUParticles3D:
 func lava_death(pos: Vector3, color: Color) -> void:
 	burst(pos + Vector3(0, 0.2, 0), Color("#ffb347"), 28, 5.0, 0.7, Vector3.UP, 40.0, -12.0, 1.3)
 	burst(pos + Vector3(0, 0.4, 0), Color("#3a3040"), 12, 1.2, 1.2, Vector3.UP, 30.0, 1.5, 1.6)
-	var hat := Node3D.new()
-	var dark := color.darkened(0.35)
-	MeshKit.add(hat, MeshKit.cylinder(0.27, 0.27, 0.04, 14), Vector3.ZERO, MeshKit.toon_material(dark))
-	MeshKit.add(hat, MeshKit.cylinder(0.0, 0.2, 0.48), Vector3(0, 0.24, 0), MeshKit.toon_material(dark))
+	var hat := WizardModel.make_hat(color)
 	hat.scale = Vector3.ONE * WorldView3D.MODEL_SCALE
 	hat.position = Vector3(pos.x, Arena3D.LAVA_LEVEL + 0.05, pos.z)
 	hat.rotation_degrees = Vector3(18, randf() * 360.0, 0)

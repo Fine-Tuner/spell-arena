@@ -166,7 +166,9 @@ func _animate_background(delta: float) -> void:
 # ─────────────────────────── 개발용 옵션 ───────────────────────────
 
 func _run_dev_args() -> void:
-	if DevArgs.has("offline"):
+	if DevArgs.has("motion-demo"):
+		get_tree().change_scene_to_file("res://src/dev/motion_demo.tscn")
+	elif DevArgs.has("offline"):
 		_practice()
 	elif DevArgs.has("online-host"):
 		_host()

@@ -17,6 +17,8 @@ class_name DevArgs
 ##   --touch-demo         (--mobile과 함께) 가짜 터치로 조이스틱·스킬 조준을 띄움 (스크린샷 확인용)
 ##   --view2d             3D 대신 임시 2D 화면으로 (규칙 디버깅용)
 ##   --fx-demo            1초 뒤 모든 연출을 한 번에 터뜨림 (스크린샷으로 효과 확인)
+##   --motion-demo        움직임 확인용 대본 장면 (걷기·180° 돌기·시전·점멸·피격). tools/capture_motion.sh로 녹화
+##   --demo-client        (--motion-demo와 함께) 30Hz 스냅샷 보간을 거쳐 그림 (클라이언트 화면과 같게)
 ##   --menu-demo          0.5초 뒤 게임 중 메뉴를 연다 (스크린샷 확인용)
 ##   --no-predict         (클라이언트) 내 캐릭터 예측 끄기 (비교용)
 ##   --walk-test          내 캐릭터가 좌우로 2초씩 왕복 (예측 확인용)
