@@ -249,6 +249,8 @@ func _sync_players(players: Dictionary, roster: Dictionary, delta: float) -> voi
 		var alive := (flags & PlayerState.FLAG_ALIVE) != 0
 		model.visible = alive or model.dying > 0.0
 		model.position = to3d(entry["pos"])
+		model.is_local = id == _me
+		model.allow_dash = int(_frame.get("ph", Tuning.Phase.WARMUP)) in [Tuning.Phase.WARMUP, Tuning.Phase.FIGHT]
 		model.update_state(entry, delta)
 		if not alive:
 			continue
@@ -258,7 +260,7 @@ func _sync_players(players: Dictionary, roster: Dictionary, delta: float) -> voi
 		if (flags & PlayerState.FLAG_KNOCKED) != 0 and randf() < delta * 25.0:
 			_fx.burst(model.position + Vector3(0, 0.05, 0), dust, 3, 1.0, 0.35, Vector3.UP, 60.0, -3.0, 0.9)
 		elif model.wants_step_dust:
-			_fx.burst(model.position + Vector3(0, 0.05, 0), dust, 2, 0.6, 0.3, Vector3.UP, 70.0, -2.0, 0.7)
+			_fx.burst(model.step_dust_position + Vector3(0, 0.05, 0), dust, 2, 0.6, 0.3, Vector3.UP, 70.0, -2.0, 0.7)
 	for id: int in _models.keys():
 		if not players.has(id):
 			_models[id].queue_free()
