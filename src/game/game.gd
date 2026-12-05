@@ -38,6 +38,7 @@ var _buffer := SnapshotBuffer.new()
 var _pending_events: Array[Dictionary] = []   ## 화면 시점이 따라잡으면 재생할 이벤트
 var _predictor: OwnPredictor = null if DevArgs.has("no-predict") else OwnPredictor.new()   ## 내 캐릭터 즉시 반응
 var _latest_phase: int = Tuning.Phase.WARMUP
+var _last_snapshot_ms := 0                    ## 마지막으로 방장 스냅샷을 받은 시각 (방장 멈춤 감지)
 
 # ── 테스트용 ──
 var _bot_brain: BotBrain = BotBrain.new() if DevArgs.has("bot") else null
@@ -117,6 +118,7 @@ func _process(delta: float) -> void:
 	var me := multiplayer.get_unique_id()
 	if _self_trace and frame.get("p", {}).has(me):  # --self-trace: 내 캐릭터 화면 위치를 매 프레임 기록 (떨림 확인용)
 		print("[SELF] %.4f %s" % [delta, frame["p"][me]["pos"]])
+	_check_host_stall()
 	_input.observe(frame, me)
 	_view.render(frame, _roster, me, delta)
 	_hud.render(frame, _roster, me, multiplayer.is_server(), _status_line())
@@ -264,6 +266,7 @@ func _submit_input(data: Array) -> void:
 
 @rpc("authority", "call_remote", "unreliable_ordered", 2)
 func _receive_snapshot(snap: Dictionary) -> void:
+	_last_snapshot_ms = Time.get_ticks_msec()
 	_buffer.push(snap)
 	_latest_phase = snap.get("ph", Tuning.Phase.WARMUP)
 	if _predictor:
@@ -327,6 +330,19 @@ func _play_event(ev: Dictionary) -> void:
 	_view.play_event(ev)
 	_hud.on_event(ev, _roster, multiplayer.get_unique_id())
 	Sfx.on_event(ev, multiplayer.get_unique_id())
+
+
+## 참가자: 방장의 스냅샷이 끊겼는지 본다.
+## 방장 기기가 판정을 하므로, 방장이 브라우저 탭을 옮기거나 폰 화면을 끄면 게임 전체가 멈춘다.
+## 말없이 멈춰 있지 않도록 안내하고, 너무 오래 끊기면 메뉴로 돌아간다.
+func _check_host_stall() -> void:
+	if multiplayer.is_server() or _last_snapshot_ms == 0:
+		_hud.set_stall(false)
+		return
+	var silent := (Time.get_ticks_msec() - _last_snapshot_ms) / 1000.0
+	_hud.set_stall(silent > Tuning.HOST_STALL_WARN)
+	if silent > Tuning.HOST_STALL_LEAVE:
+		_leave("방장의 응답이 없어서 방을 나왔어요. (방장이 탭을 옮기거나 화면을 끄면 게임이 멈춰요)")
 
 
 func _status_line() -> String:

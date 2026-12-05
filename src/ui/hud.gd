@@ -27,6 +27,8 @@ var _feed: Label
 var _announce: Label
 var _hint: Label
 var _controls: Label
+var _stall: Label
+var _host_tip := ""
 var _mobile := false
 var _start_button: Button
 var _bot_buttons: HBoxContainer
@@ -79,6 +81,21 @@ func _ready() -> void:
 	_controls.offset_bottom = -4
 	_controls.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_controls.modulate = Color(1, 1, 1, 0.75)
+
+	# 방장 응답이 끊겼을 때 화면 가운데 안내
+	_stall = _label(FONT_NORMAL)
+	_stall.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_stall.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_stall.offset_left = -250
+	_stall.offset_right = 250
+	_stall.offset_top = 10
+	_stall.offset_bottom = 50
+	_stall.add_theme_color_override("font_color", Color("#ffd84d"))
+	_stall.text = "방장의 응답을 기다리는 중...\n(방장이 다른 탭·앱으로 가거나 화면을 끄면 멈춰요)"
+	_stall.visible = false
+	# 웹·모바일 방장: 브라우저 탭/앱이 뒤로 가면 판정이 멈춘다는 안내
+	if OS.has_feature("web") or OS.has_feature("mobile"):
+		_host_tip = "\n방장은 이 화면을 켜둔 채로 플레이해 주세요"
 
 	_start_button = Button.new()
 	_start_button.text = "경기 시작 (Enter)"
@@ -150,6 +167,10 @@ func _ready() -> void:
 
 
 ## 모바일: 스킬 칸 숨기고 체력바만 (스킬은 터치 버튼으로)
+func set_stall(stalled: bool) -> void:
+	_stall.visible = stalled
+
+
 func toggle_menu() -> void:
 	_pause.toggle()
 
@@ -250,7 +271,7 @@ func _phase_text(frame: Dictionary, roster: Dictionary, is_host: bool) -> String
 		Tuning.Phase.WARMUP:
 			if roster.size() < Tuning.MIN_PLAYERS_TO_START:
 				if Net.mode() == "online" and is_host:
-					return "방 코드 %s · 친구에게 알려주거나 봇을 추가하세요" % Online.room_code
+					return "방 코드 %s · 친구에게 알려주거나 봇을 추가하세요%s" % [Online.room_code, _host_tip]
 				return "대기실 · 봇을 추가해서 연습하세요 (스킬 연습 가능)"
 			return "대기실 · Enter로 경기 시작" if is_host else "대기실 · 방장이 시작하길 기다리는 중"
 		Tuning.Phase.COUNTDOWN:
