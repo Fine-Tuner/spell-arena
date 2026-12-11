@@ -263,7 +263,7 @@ func _request_buy(spell: int) -> void:
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
 func _submit_input(data: Array) -> void:
 	if multiplayer.is_server():
-		_sim.set_input(multiplayer.get_remote_sender_id(), PlayerInput.from_array(data))
+		_sim.queue_input(multiplayer.get_remote_sender_id(), PlayerInput.from_array(data))
 
 
 @rpc("authority", "call_remote", "unreliable_ordered", 2)
@@ -313,7 +313,7 @@ func _with_predicted_self(frame: Dictionary, delta: float) -> Dictionary:
 	var out := frame.duplicate()
 	var ps := players.duplicate()
 	var entry: Dictionary = (ps[me] as Dictionary).duplicate()
-	entry["pos"] = _predictor.render_position(delta)
+	entry["pos"] = _predictor.render_position(delta, Engine.get_physics_interpolation_fraction())
 	if _predictor.is_moving():
 		entry["f"] = _predictor.facing()
 		entry["fl"] = int(entry["fl"]) | PlayerState.FLAG_MOVING
@@ -381,6 +381,10 @@ func _setup_test_mode() -> void:
 		get_tree().create_timer(1.0).timeout.connect(_fx_demo)
 	if DevArgs.has("touch-demo") and _touch:
 		get_tree().create_timer(1.0).timeout.connect(_touch_demo)
+	if DevArgs.has("touch-qa") and _touch:  # 경기 시작 후 가짜 터치로 이동·조준·떨림을 재서 출력
+		var qa := TouchQA.new()
+		qa.game = self
+		add_child(qa)
 	var seconds := DevArgs.value("test-seconds").to_float()
 	if seconds <= 0.0:
 		return

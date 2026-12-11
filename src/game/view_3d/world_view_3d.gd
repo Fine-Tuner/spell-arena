@@ -16,6 +16,7 @@ const CAMERA_PITCH := 42.0         ## 내려다보는 각도 (도). 낮을수록
 const CAMERA_SIZE := 15.0          ## 화면 세로에 보이는 높이 (m). 작을수록 확대. 월드 끝까지 보이게
 const CAMERA_SIZE_MOBILE := 9.5    ## 모바일: 폰 화면이 작아서 1.6배 확대하고, 대신 카메라가 내 캐릭터를 따라간다
 const FOLLOW_SPEED := 6.0          ## 모바일 카메라가 내 캐릭터를 따라가는 빠르기 (클수록 바짝)
+const FOLLOW_MARGIN := 2.0         ## 모바일: 렌더링 영역을 사방으로 넓히는 픽셀 (소수점 이동 때 가장자리가 비지 않게)
 const MODEL_SCALE := 1.3           ## 캐릭터를 판정 크기보다 크게 그린다 (작으면 안 읽힌다)
 const CAMERA_TARGET := Vector3(0, 0, 0.9)    ## 화면 아래 HUD를 피하려고 시선을 살짝 아래로
 const AMBIENT := Color("#4a4266")  ## 그늘 색 (보랏빛 그림자)
@@ -37,7 +38,8 @@ var _frame := {}
 var _shake := 0.0
 var show_tags := true      ## 이름·체력바 표시 (메뉴 배경에서는 끈다)
 var _follow := false       ## 모바일 확대 카메라 (set_mobile_camera)
-var _follow_offset := Vector2.ZERO   ## 카메라 평면에서 화면 중심을 옮긴 양 (m, x=오른쪽 y=위)
+var _follow_offset := Vector2.ZERO   ## 카메라 평면에서 화면 중심을 옮긴 양 (m, x=오른쪽 y=위). 끊김 없는 값
+var _image_shift := Vector2.ZERO     ## 카메라를 픽셀에 맞추고 남은 소수점만큼 완성된 화면을 옮긴 양 (화면 px)
 var _shake_px := Vector2i.ZERO
 
 
@@ -125,6 +127,12 @@ func set_mobile_camera(on: bool) -> void:
 	_follow = on
 	_camera.size = CAMERA_SIZE_MOBILE if on else CAMERA_SIZE
 	_follow_offset = Vector2.ZERO
+	# 화면을 소수점 픽셀만큼 옮길 때 가장자리가 비지 않게 렌더링 영역을 사방 2픽셀 넓힌다
+	var margin := FOLLOW_MARGIN if on else 0.0
+	_container.offset_left = -margin
+	_container.offset_top = -margin
+	_container.offset_right = margin
+	_container.offset_bottom = margin
 	_apply_camera_offset()
 
 
@@ -133,12 +141,14 @@ func project(world_pos: Vector2, height: float = 0.0) -> Vector2:
 	return _camera.unproject_position(to3d(world_pos, height))
 
 
+## 시뮬 좌표 → 실제 화면 좌표 (렌더링 영역 여백·소수점 이동까지 반영. 터치·마우스와 같은 좌표)
 func world_to_screen(world_pos: Vector2) -> Vector2:
-	return project(world_pos)
+	return project(world_pos) + _container.position
 
 
 ## 화면 좌표 → 바닥(높이 0)의 시뮬 좌표. 카메라에서 광선을 쏴서 바닥과 만나는 점을 구한다
 func screen_to_world(screen_pos: Vector2) -> Vector2:
+	screen_pos -= _container.position
 	var from := _camera.project_ray_origin(screen_pos)
 	var dir := _camera.project_ray_normal(screen_pos)
 	if absf(dir.y) < 0.0001:
@@ -338,9 +348,16 @@ func _update_follow(players: Dictionary, delta: float) -> void:
 	_follow_offset = _follow_offset.lerp(goal, 1.0 - exp(-FOLLOW_SPEED * delta))
 
 
-## 카메라 이동은 화면 픽셀 단위로 맞춘다 → 바닥 타일·용암 도트가 떨리지 않는다 (직교 카메라라 가능)
+## 카메라는 저해상도 픽셀 단위로만 옮긴다 → 바닥 타일·용암 도트가 떨리지 않는다 (직교 카메라라 가능).
+## 반올림하고 남은 소수점은 완성된 화면 그림을 그만큼 옮겨서 메운다. 폰 화면은 저해상도의 2~3배라
+## 소수점 이동도 실제 화면에서는 부드럽게 보인다 → 카메라가 끊김 없이 따라가고, 내 캐릭터가 화면에서 앞뒤로 떨지 않는다.
 func _apply_camera_offset() -> void:
 	var meters_per_pixel := _camera.size / maxf(_viewport.size.y, 1.0)
-	var px := Vector2(roundf(_follow_offset.x / meters_per_pixel), roundf(_follow_offset.y / meters_per_pixel))
+	var exact := _follow_offset / meters_per_pixel
+	var px := exact.round()
 	_camera.h_offset = (px.x + _shake_px.x) * meters_per_pixel
 	_camera.v_offset = (px.y + _shake_px.y) * meters_per_pixel
+	# 카메라가 오른쪽으로 덜 간 만큼(px < exact) 그림을 왼쪽으로, 위로 덜 간 만큼 그림을 아래로
+	_image_shift = Vector2(px.x - exact.x, exact.y - px.y) if _follow else Vector2.ZERO
+	var margin := FOLLOW_MARGIN if _follow else 0.0
+	_container.position = Vector2(-margin, -margin) + _image_shift

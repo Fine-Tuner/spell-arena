@@ -547,6 +547,41 @@ func test_prediction_catches_up_with_knockback() -> void:
 	t.check(r["max_jump"] < 12.0, "보정할 때 화면이 크게 튀지 않음 (한 프레임 최대 %.1f픽셀)" % r["max_jump"])
 
 
+## 폰·와이파이처럼 입력이 고르게 안 오고 두세 개씩 몰려 도착해도, 걷는 동안 내 화면 위치가 뒤로 당겨지지 않아야 한다
+func test_prediction_no_pullback_with_bursty_input() -> void:
+	var sim := _sim(2)
+	sim.players[1].position = Tuning.ARENA_CENTER + Vector2(-100, 0)
+	sim.players[2].position = Tuning.ARENA_CENTER + Vector2(0, 100)
+	var pred := OwnPredictor.new()
+	pred.reconcile(sim.snapshot()["p"][1])
+	var local := PlayerInput.new()
+	var to_server: Array = []   # [도착 틱, 입력]
+	var to_client: Array = []
+	var backward := 0
+	var last_x := pred.render_position(0.0).x
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var arrive := 0
+	for tick in 240:
+		local.seq += 1
+		local.move_dir = Vector2.RIGHT
+		pred.tick(local, true)
+		# 지연이 4~7틱 사이로 들쭉날쭉 (순서는 유지) → 어떤 틱엔 안 오고 어떤 틱엔 몰려 온다
+		arrive = maxi(arrive, tick + 4 + rng.randi_range(0, 3))
+		to_server.append([arrive, local.copy()])
+		while not to_server.is_empty() and to_server[0][0] <= tick:
+			sim.queue_input(1, to_server.pop_front()[1])
+		sim.step(DT)
+		to_client.append([tick + 4, sim.snapshot()["p"][1].duplicate()])
+		while not to_client.is_empty() and to_client[0][0] <= tick:
+			pred.reconcile(to_client.pop_front()[1])
+		var x := pred.render_position(DT).x
+		if tick > 20 and x < last_x - 0.01:
+			backward += 1
+		last_x = x
+	t.check(backward == 0, "입력이 몰려 와도 걷는 동안 화면 위치가 뒤로 가지 않음 (뒤로 간 틱 %d)" % backward)
+
+
 func test_snapshot_lerp_skips_warp() -> void:
 	var a := {"t": 1, "ph": 0, "p": {1: {"pos": Vector2(0, 0), "f": 0.0, "w": 1}}}
 	var b := {"t": 3, "ph": 0, "p": {1: {"pos": Vector2(100, 0), "f": 0.0, "w": 1}}}

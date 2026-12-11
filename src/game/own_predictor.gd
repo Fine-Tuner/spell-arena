@@ -21,6 +21,7 @@ var active := false                 ## 예측 중인가 (살아 있고 스냅샷
 var _ghost := PlayerState.new(0, 0, "", 0)   ## 내 캐릭터의 "예측용 복제"
 var _history: Array[Dictionary] = []          ## [{seq, input, can_act}]
 var _visual_offset := Vector2.ZERO
+var _prev_position := Vector2.ZERO   ## 직전 틱의 예측 위치. 화면 주사율이 60Hz보다 높으면 두 틱 사이를 보간해서 그린다
 var _last_server_seq := -1
 var _last_warp := -1
 var _latest_input := PlayerInput.new()
@@ -37,6 +38,7 @@ func tick(input: PlayerInput, can_act: bool) -> void:
 	if _history.size() > HISTORY_LIMIT:
 		_history.pop_front()
 	_ghost.input = snapshot_input
+	_prev_position = _ghost.position
 	_ghost.step_movement(_dt, can_act)
 
 
@@ -73,14 +75,16 @@ func reconcile(entry: Dictionary) -> void:
 	var jump := before - _ghost.position
 	if jump.length() > SNAP_DISTANCE:
 		_visual_offset = Vector2.ZERO
+		_prev_position = _ghost.position
 	else:
 		_visual_offset += jump
+		_prev_position -= jump   # 보간 시작점도 같이 옮겨야 화면 위치가 이어진다
 
 
 ## 화면에 그릴 내 위치 (보정 차이는 서서히 녹인다)
-func render_position(delta: float) -> Vector2:
+func render_position(delta: float, fraction: float = 1.0) -> Vector2:
 	_visual_offset *= exp(-delta * SMOOTHING)
-	return _ghost.position + _visual_offset
+	return _prev_position.lerp(_ghost.position, fraction) + _visual_offset
 
 
 func is_moving() -> bool:
@@ -93,6 +97,7 @@ func facing() -> float:
 
 func _reset_to(entry: Dictionary) -> void:
 	_ghost.position = entry["pos"]
+	_prev_position = _ghost.position
 	_ghost.knock_velocity = entry.get("kv", Vector2.ZERO)
 	_ghost.facing = entry.get("f", 0.0)
 	_ghost.input = _latest_input

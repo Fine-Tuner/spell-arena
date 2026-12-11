@@ -28,6 +28,7 @@ var _stick_pos := Vector2.ZERO
 var _aim_finger := -1
 var _aim_spell := -1
 var _aim_pos := Vector2.ZERO
+var _aim_start := Vector2.ZERO      ## 스킬 버튼을 처음 누른 자리. 조준 방향은 여기서부터 끈 방향 (버튼 가운데가 아니라)
 var _entry := {}
 var _owned := {}
 
@@ -87,6 +88,7 @@ func _on_press(finger: int, pos: Vector2) -> void:
 		_aim_finger = finger
 		_aim_spell = spell
 		_aim_pos = pos
+		_aim_start = pos
 		get_viewport().set_input_as_handled()
 	elif pos.x < size.x * STICK_ZONE and _stick_finger == -1:
 		_stick_finger = finger
@@ -120,11 +122,15 @@ func _update_stick() -> void:
 	if offset.length() > STICK_RADIUS:
 		_stick_origin = _stick_pos - offset.normalized() * STICK_RADIUS
 		offset = _stick_pos - _stick_origin
-	input.touch_move = (offset / STICK_RADIUS) if offset.length() > 3.0 else Vector2.ZERO
+	# 화면에서 끈 방향 → 월드 방향. 카메라가 42° 기울어 있어서 그대로 쓰면 대각선이 눕고 위아래가 느려 보인다
+	if offset.length() <= 3.0:
+		input.touch_move = Vector2.ZERO
+	else:
+		input.touch_move = _screen_to_world_dir(offset) * (offset.length() / STICK_RADIUS)
 
 
 func _cast_aimed() -> void:
-	var drag := _aim_pos - _button_center(_aim_spell)
+	var drag := _aim_pos - _aim_start
 	var me := input.own_position
 	if drag.length() < DEADZONE:
 		match _aim_spell:
@@ -136,21 +142,32 @@ func _cast_aimed() -> void:
 				input.cast(_aim_spell, input.nearest_enemy_or_forward())
 		return
 	var dir := _aim_direction()
-	var reach := 200.0
-	if _aim_spell == Tuning.Spell.BLINK:  # 점멸은 끈 거리만큼 (최대 사거리)
+	# 방향만 쓰는 스킬은 조준점을 멀리 찍는다: 참가자 화면의 내 위치와 방장 쪽 내 위치가 조금 달라도 방향이 거의 안 틀어진다
+	var reach := 1000.0
+	if _aim_spell == Tuning.Spell.HOMING:  # 유도탄은 조준점 근처의 적을 고른다
+		reach = 200.0
+	elif _aim_spell == Tuning.Spell.BLINK:  # 점멸은 끈 거리만큼 (최대 사거리)
 		reach = float(Tuning.SPELLS[_aim_spell]["range"]) * clampf(drag.length() / 60.0, 0.3, 1.0)
 	input.cast(_aim_spell, me + dir * reach)
 
 
-## 화면에서 끈 방향을 월드 방향으로 바꾼다 (3D 카메라가 기울어져 있어도 맞도록 화면 → 월드 변환을 거친다)
+## 조준 방향 (월드)
 func _aim_direction() -> Vector2:
-	var drag := _aim_pos - _button_center(_aim_spell)
-	if drag.length() < DEADZONE or view == null:
+	var drag := _aim_pos - _aim_start
+	if drag.length() < DEADZONE:
 		return Vector2.ZERO
+	return _screen_to_world_dir(drag)
+
+
+## 화면 방향 → 월드 방향 (3D 카메라가 기울어져 있어도 맞도록 화면 → 월드 변환을 거친다)
+func _screen_to_world_dir(screen_dir: Vector2) -> Vector2:
+	if view == null:
+		return screen_dir.normalized()
 	var me := input.own_position
 	var me_screen: Vector2 = view.world_to_screen(me)
-	var target: Vector2 = view.screen_to_world(me_screen + drag.normalized() * 60.0)
-	return (target - me).normalized()
+	var target: Vector2 = view.screen_to_world(me_screen + screen_dir.normalized() * 60.0)
+	var dir := target - me
+	return dir.normalized() if dir.length() > 0.001 else screen_dir.normalized()
 
 
 func _button_at(pos: Vector2) -> int:
@@ -199,5 +216,5 @@ func _draw() -> void:
 		var ring_color: Color = Look.SPELL_COLORS.get(spell, Color.WHITE) if pressed else Color(1, 1, 1, 0.3 if owned else 0.1)
 		draw_arc(center, radius, 0.0, TAU, 40, ring_color, 2.5 if pressed else 1.5)
 		if pressed:
-			var drag := (_aim_pos - center).limit_length(radius * 1.6)
+			var drag := (_aim_pos - _aim_start).limit_length(radius * 1.6)
 			draw_circle(center + drag, 8.0, Color(1, 1, 1, 0.7))

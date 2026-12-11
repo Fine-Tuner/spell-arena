@@ -30,6 +30,7 @@ var rng := RandomNumberGenerator.new()
 var crit_chance := Tuning.CRIT_CHANCE   ## 테스트·개발용으로 바꿀 수 있다 (0 = 절대 안 터짐, 1 = 항상)
 
 var _events: Array[Dictionary] = []
+var _input_queues := {}        ## {id: Array[PlayerInput]} 참가자 입력 대기열 (queue_input)
 var _next_projectile_id := 1
 var _deaths := 0               ## 이번 라운드 사망자 수
 
@@ -53,6 +54,7 @@ func add_player(id: int, player_name: String, platform: int) -> PlayerState:
 
 
 func remove_player(id: int) -> void:
+	_input_queues.erase(id)
 	if not players.erase(id):
 		return
 	roster_dirty = true
@@ -65,6 +67,23 @@ func set_input(id: int, input: PlayerInput) -> void:
 	var p: PlayerState = players.get(id)
 	if p:
 		p.input = input
+
+
+## 네트워크로 온 참가자 입력은 줄을 세워 틱마다 하나씩 쓴다.
+## 왜? 참가자는 입력 하나당 한 걸음씩 미리 움직인다(예측). 입력이 두 개 한꺼번에 도착했을 때 최신 것만 쓰면
+## 호스트는 한 걸음만 가고 "두 번째까지 반영했다"고 알려줘서, 참가자 화면이 매번 한 걸음씩 뒤로 당겨졌다(떨림).
+## 입력이 늦게 오는 틱에는 마지막 입력을 한 번 더 쓴다 (멈칫하는 것보다 자연스럽다).
+func queue_input(id: int, input: PlayerInput) -> void:
+	var p: PlayerState = players.get(id)
+	if p == null:
+		return
+	var queue: Array = _input_queues.get_or_add(id, [])
+	var newest: int = (queue.back() as PlayerInput).seq if not queue.is_empty() else p.input.seq
+	if input.seq <= newest:
+		return  # 늦게 도착한 옛날 입력
+	queue.append(input)
+	while queue.size() > Tuning.INPUT_QUEUE_MAX:  # 크게 밀리면 오래된 것부터 버리고 따라잡는다
+		queue.pop_front()
 
 
 ## 경기 시작 (대기실에서 2명 이상일 때만)
@@ -118,6 +137,10 @@ func arena_warning() -> bool:
 
 func step(dt: float) -> void:
 	tick += 1
+	for id: int in _input_queues:
+		var queue: Array = _input_queues[id]
+		if not queue.is_empty() and players.has(id):
+			players[id].input = queue.pop_front()
 	_update_phase(dt)
 	var acting := can_act()
 	for p: PlayerState in players.values():

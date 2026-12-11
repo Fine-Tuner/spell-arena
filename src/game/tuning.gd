@@ -9,6 +9,7 @@ enum Platform { PC, MOBILE, BOT }
 const MAX_PLAYERS := 6
 const TICK_RATE := 60             ## 호스트 시뮬레이션 횟수/초 (Project Settings의 physics ticks와 같아야 함)
 const SNAPSHOT_EVERY_TICKS := 2   ## 2틱마다 상태 전송 → 초당 30회
+const INPUT_QUEUE_MAX := 6        ## 호스트가 쌓아두는 참가자 입력 최대 개수 (0.1초). 넘치면 오래된 것부터 버린다
 const INTERP_DELAY_TICKS := 4     ## 클라이언트는 4틱(≈67ms) 과거를 그린다. 인터넷에서 뚝뚝 끊기면 늘린다
 const HOST_STALL_WARN := 1.5      ## 방장 소식이 이만큼(초) 끊기면 "방장 응답 기다리는 중" 안내
 const HOST_STALL_LEAVE := 15.0    ## 이만큼 끊기면 메뉴로 (방장이 탭을 닫거나 앱을 내렸을 때)
