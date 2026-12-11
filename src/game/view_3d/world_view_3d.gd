@@ -14,6 +14,8 @@ extends Control
 const UNIT := 0.05                 ## 시뮬 1단위 = 5cm (아레나 반지름 150 → 7.5m)
 const CAMERA_PITCH := 42.0         ## 내려다보는 각도 (도). 낮을수록 캐릭터 얼굴·몸이 잘 보인다
 const CAMERA_SIZE := 15.0          ## 화면 세로에 보이는 높이 (m). 작을수록 확대. 월드 끝까지 보이게
+const CAMERA_SIZE_MOBILE := 9.5    ## 모바일: 폰 화면이 작아서 1.6배 확대하고, 대신 카메라가 내 캐릭터를 따라간다
+const FOLLOW_SPEED := 6.0          ## 모바일 카메라가 내 캐릭터를 따라가는 빠르기 (클수록 바짝)
 const MODEL_SCALE := 1.3           ## 캐릭터를 판정 크기보다 크게 그린다 (작으면 안 읽힌다)
 const CAMERA_TARGET := Vector3(0, 0, 0.9)    ## 화면 아래 HUD를 피하려고 시선을 살짝 아래로
 const AMBIENT := Color("#4a4266")  ## 그늘 색 (보랏빛 그림자)
@@ -34,6 +36,9 @@ var _projectile_nodes := {}   ## {id: Node3D}
 var _frame := {}
 var _shake := 0.0
 var show_tags := true      ## 이름·체력바 표시 (메뉴 배경에서는 끈다)
+var _follow := false       ## 모바일 확대 카메라 (set_mobile_camera)
+var _follow_offset := Vector2.ZERO   ## 카메라 평면에서 화면 중심을 옮긴 양 (m, x=오른쪽 y=위)
+var _shake_px := Vector2i.ZERO
 
 
 static func to3d(p: Vector2, height: float = 0.0) -> Vector3:
@@ -115,6 +120,14 @@ func _build_world() -> void:
 
 # ─────────────────────────── 좌표 변환 ───────────────────────────
 
+## 모바일: 확대 + 내 캐릭터 따라가기. 끄면 PC처럼 아레나 전체를 고정으로 보여준다.
+func set_mobile_camera(on: bool) -> void:
+	_follow = on
+	_camera.size = CAMERA_SIZE_MOBILE if on else CAMERA_SIZE
+	_follow_offset = Vector2.ZERO
+	_apply_camera_offset()
+
+
 ## 시뮬 좌표 + 높이(m) → 화면 좌표 (SubViewport = 이 Control과 같은 크기라 그대로 쓸 수 있다)
 func project(world_pos: Vector2, height: float = 0.0) -> Vector2:
 	return _camera.unproject_position(to3d(world_pos, height))
@@ -155,6 +168,7 @@ func render(frame: Dictionary, roster: Dictionary, me: int, delta: float) -> voi
 	_sync_players(frame.get("p", {}), roster, delta)
 	_sync_projectiles(frame.get("j", {}))
 	_overlay.update_state(frame, roster, me, delta)
+	_update_follow(frame.get("p", {}), delta)
 	_update_shake(delta)
 
 
@@ -302,6 +316,31 @@ func _make_projectile(kind: int) -> Node3D:
 func _update_shake(delta: float) -> void:
 	_shake = maxf(0.0, _shake - delta * 12.0)
 	var amount := roundi(_shake)
+	_shake_px = Vector2i(randi_range(-amount, amount), randi_range(-amount, amount))
+	_apply_camera_offset()
+
+
+## 모바일 카메라: 내 캐릭터 쪽으로 부드럽게 따라간다. 죽었거나 관전 중이면 가운데로 돌아온다.
+## 확대된 화면이 PC 화면(아레나 전체가 보이는 범위) 밖으로 나가지 않게 막는다 → 월드 끝의 빈 곳이 안 보인다.
+func _update_follow(players: Dictionary, delta: float) -> void:
+	if not _follow:
+		return
+	var goal := Vector2.ZERO
+	var entry: Dictionary = players.get(_me, {})
+	if not entry.is_empty() and (int(entry["fl"]) & PlayerState.FLAG_ALIVE) != 0:
+		var d := to3d(entry["pos"], 0.5) - CAMERA_TARGET
+		var pitch := deg_to_rad(CAMERA_PITCH)
+		# 바닥의 한 점이 카메라 평면에서 어디에 있나: 오른쪽 = x, 위 = 높이·cos - 앞뒤·sin
+		goal = Vector2(d.x, d.y * cos(pitch) - d.z * sin(pitch))
+	var aspect := float(_viewport.size.x) / maxf(_viewport.size.y, 1.0)
+	var room := (CAMERA_SIZE - _camera.size) * 0.5
+	goal = goal.clamp(Vector2(-room * aspect, -room), Vector2(room * aspect, room))
+	_follow_offset = _follow_offset.lerp(goal, 1.0 - exp(-FOLLOW_SPEED * delta))
+
+
+## 카메라 이동은 화면 픽셀 단위로 맞춘다 → 바닥 타일·용암 도트가 떨리지 않는다 (직교 카메라라 가능)
+func _apply_camera_offset() -> void:
 	var meters_per_pixel := _camera.size / maxf(_viewport.size.y, 1.0)
-	_camera.h_offset = randi_range(-amount, amount) * meters_per_pixel
-	_camera.v_offset = randi_range(-amount, amount) * meters_per_pixel
+	var px := Vector2(roundf(_follow_offset.x / meters_per_pixel), roundf(_follow_offset.y / meters_per_pixel))
+	_camera.h_offset = (px.x + _shake_px.x) * meters_per_pixel
+	_camera.v_offset = (px.y + _shake_px.y) * meters_per_pixel

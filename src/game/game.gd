@@ -135,6 +135,8 @@ func _setup_touch() -> void:
 	_touch.aim_changed.connect(_view.show_aim)
 	$HudLayer.add_child(_touch)
 	_hud.set_mobile(true)
+	if _view.has_method("set_mobile_camera"):  # 3D 화면만: 폰에서는 확대 + 내 캐릭터 따라가기
+		_view.set_mobile_camera(true)
 	if not OS.has_feature("mobile"):
 		Input.emulate_touch_from_mouse = true  # PC에서 --mobile 테스트: 마우스를 손가락처럼
 

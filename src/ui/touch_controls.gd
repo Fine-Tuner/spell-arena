@@ -10,12 +10,13 @@ extends Control
 
 signal aim_changed(spell: int, dir: Vector2, active: bool)
 
-const STICK_RADIUS := 26.0
+const STICK_RADIUS := 36.0
 const STICK_ZONE := 0.42           ## 화면 왼쪽 이 비율까지 조이스틱 영역
-const DEADZONE := 8.0              ## 이보다 덜 끌면 "탭"
-const MAIN_BUTTON := 20.0
-const SMALL_BUTTON := 13.0
-const RING_DISTANCE := 46.0
+const DEADZONE := 10.0             ## 이보다 덜 끌면 "탭"
+const MAIN_BUTTON := 32.0          ## 화염구 (반지름, 640×360 기준 픽셀). 폰에서 엄지로 누르기 편한 크기
+const SMALL_BUTTON := 22.0
+const RING_DISTANCE := 72.0        ## 화염구 중심 ~ 작은 버튼 중심
+const EDGE_MARGIN := 58.0          ## 화면 오른쪽·아래 끝 ~ 화염구 중심
 
 var input: LocalInput
 var view: Node                     ## world_to_screen / screen_to_world 를 가진 화면
@@ -47,14 +48,14 @@ func set_state(entry: Dictionary, owned: Dictionary, can_act: bool) -> void:
 
 ## 스킬 버튼 배치: {spell: [중심, 반지름]}. 큰 화염구 버튼을 중심으로 둥글게.
 func buttons() -> Dictionary:
-	var main := size - Vector2(40, 40)
+	var main := size - Vector2(EDGE_MARGIN, EDGE_MARGIN)
 	var out := {Tuning.Spell.FIREBALL: [main, MAIN_BUTTON]}
 	var ring := {
 		Tuning.Spell.LIGHTNING: 180.0, Tuning.Spell.HOMING: 225.0, Tuning.Spell.REFLECT: 270.0,
 	}
 	for spell: int in ring:
 		out[spell] = [main + Vector2.from_angle(deg_to_rad(ring[spell])) * RING_DISTANCE, SMALL_BUTTON]
-	out[Tuning.Spell.BLINK] = [main + Vector2(-RING_DISTANCE * 2.0, 6), SMALL_BUTTON]
+	out[Tuning.Spell.BLINK] = [main + Vector2(-RING_DISTANCE * 2.0, 10), SMALL_BUTTON]
 	return out
 
 
@@ -137,7 +138,7 @@ func _cast_aimed() -> void:
 	var dir := _aim_direction()
 	var reach := 200.0
 	if _aim_spell == Tuning.Spell.BLINK:  # 점멸은 끈 거리만큼 (최대 사거리)
-		reach = float(Tuning.SPELLS[_aim_spell]["range"]) * clampf(drag.length() / 40.0, 0.3, 1.0)
+		reach = float(Tuning.SPELLS[_aim_spell]["range"]) * clampf(drag.length() / 60.0, 0.3, 1.0)
 	input.cast(_aim_spell, me + dir * reach)
 
 
@@ -156,7 +157,7 @@ func _button_at(pos: Vector2) -> int:
 	var layout := buttons()
 	for spell: int in layout:
 		var b: Array = layout[spell]
-		if pos.distance_to(b[0]) <= float(b[1]) + 6.0:
+		if pos.distance_to(b[0]) <= float(b[1]) + 8.0:
 			return spell
 	return -1
 
@@ -174,9 +175,9 @@ func _draw() -> void:
 	if _stick_finger != -1:
 		draw_circle(_stick_origin, STICK_RADIUS, Color(1, 1, 1, 0.08))
 		draw_arc(_stick_origin, STICK_RADIUS, 0.0, TAU, 32, Color(1, 1, 1, 0.35), 1.5)
-		draw_circle(_stick_pos, 9.0, Color(1, 1, 1, 0.5))
+		draw_circle(_stick_pos, 13.0, Color(1, 1, 1, 0.5))
 	else:
-		var hint := Vector2(56, size.y - 56)
+		var hint := Vector2(70, size.y - 70)
 		draw_arc(hint, STICK_RADIUS, 0.0, TAU, 32, Color(1, 1, 1, 0.12), 1.0)
 
 	# 스킬 버튼
@@ -189,14 +190,14 @@ func _draw() -> void:
 		var pressed := spell == _aim_spell and _aim_finger != -1
 		draw_circle(center, radius, Color(0.08, 0.07, 0.1, 0.75 if owned else 0.35))
 		if owned:
-			Look.draw_spell_icon(self, spell, center, radius * 1.3)
+			Look.draw_spell_icon(self, spell, center, radius * 1.2)
 			var cd: float = cds[spell] if cds.size() > spell else 0.0
 			if cd > 0.0:
 				var full := Tuning.spell_cooldown(spell, int(_owned[spell]))
 				draw_circle(center, radius, Color(0, 0, 0, 0.55))
-				draw_arc(center, radius - 1.0, -PI / 2.0, -PI / 2.0 + TAU * (1.0 - cd / full), 24, Color(1, 1, 1, 0.6), 2.0)
+				draw_arc(center, radius - 1.5, -PI / 2.0, -PI / 2.0 + TAU * (1.0 - cd / full), 32, Color(1, 1, 1, 0.6), 3.0)
 		var ring_color: Color = Look.SPELL_COLORS.get(spell, Color.WHITE) if pressed else Color(1, 1, 1, 0.3 if owned else 0.1)
-		draw_arc(center, radius, 0.0, TAU, 32, ring_color, 2.0 if pressed else 1.0)
+		draw_arc(center, radius, 0.0, TAU, 40, ring_color, 2.5 if pressed else 1.5)
 		if pressed:
 			var drag := (_aim_pos - center).limit_length(radius * 1.6)
-			draw_circle(center + drag, 5.0, Color(1, 1, 1, 0.7))
+			draw_circle(center + drag, 8.0, Color(1, 1, 1, 0.7))
