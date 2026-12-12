@@ -498,7 +498,11 @@ func update_state(entry: Dictionary, delta: float) -> void:
 	_torso.scale.y = 1.0 + 0.015 * breath * idle
 	# 머리: 걸음에 살짝 늦게 끄덕 + 카메라 쪽을 조금 돌아봄 (얼굴이 보이게, 시전 중엔 정면)
 	var cam_local := to_local * Vector3(0, 0, 1)
-	var look_cam := clampf(atan2(cam_local.x, cam_local.z) * 0.4, -0.6, 0.6) * (1.0 - cw) * (1.0 - minf(kw, 1.0))
+	# 카메라를 등지면(각도 ±180° 근처) 돌아볼 방향이 왼쪽↔오른쪽으로 뒤집힌다 → 위로 걸을 때 머리가 좌우로 휙휙 떨렸다.
+	# 등질수록 돌아보기를 0으로 줄여서 끊김 없이 이어지게 한다
+	var cam_angle := atan2(cam_local.x, cam_local.z)
+	var behind_fade := clampf((PI - absf(cam_angle)) / 1.2, 0.0, 1.0)
+	var look_cam := clampf(cam_angle * 0.4, -0.6, 0.6) * behind_fade * (1.0 - cw) * (1.0 - minf(kw, 1.0))
 	_head.rotation = Vector3(-0.08 + 0.05 * w * sin(2.0 * _gait - 0.6) - torso_pitch * 0.4, look_cam - torso_yaw * 0.6, hip_roll * 0.3)
 	_hat.rotation.x = -0.34 - 0.08 * w
 	_arms[0].rotation = Vector3(arm_staff, 0.0, arm_spread + flare_staff)

@@ -47,6 +47,7 @@ var _log_events := DevArgs.has("log-events")   ## 주요 이벤트를 콘솔에 
 var _last_frame := {}
 var _self_trace := DevArgs.has("self-trace")
 var _walk_test := DevArgs.has("walk-test")
+var _pos_log := DevArgs.has("pos-log")      ## 매 프레임 내 위치·화면 위치를 출력 (웹 QA가 화면 픽셀과 비교)
 
 
 func _ready() -> void:
@@ -119,6 +120,18 @@ func _process(delta: float) -> void:
 	if _self_trace and frame.get("p", {}).has(me):  # --self-trace: 내 캐릭터 화면 위치를 매 프레임 기록 (떨림 확인용)
 		print("[SELF] %.4f %s" % [delta, frame["p"][me]["pos"]])
 	_check_host_stall()
+	if _pos_log and frame.get("p", {}).has(me):
+		var e: Dictionary = frame["p"][me]
+		var sp: Vector2 = _view.world_to_screen(e["pos"])
+		var ms: Vector2 = _view.debug_model_screen(me) if _view.has_method("debug_model_screen") else Vector2(-1, -1)
+		print("[POS] %d %.2f %.2f %.1f %.1f %d %d %.2f %.2f %.2f %.2f" % [Time.get_ticks_msec(), e["pos"].x, e["pos"].y, sp.x, sp.y,
+			int(e["fl"]), int(frame.get("ph", 0)), _input.state.move_dir.x, _input.state.move_dir.y, ms.x, ms.y])
+		var js: Dictionary = frame.get("j", {})
+		for jid: int in js:
+			if int(js[jid]["o"]) == me:
+				var jp: Vector2 = js[jid]["pos"]
+				var jsp: Vector2 = _view.world_to_screen(jp)
+				print("[PROJ] %d %d %.2f %.2f %.1f %.1f %.4f" % [Time.get_ticks_msec(), jid, jp.x, jp.y, jsp.x, jsp.y, float(js[jid]["a"])])
 	_input.observe(frame, me)
 	_view.render(frame, _roster, me, delta)
 	_hud.render(frame, _roster, me, multiplayer.is_server(), _status_line())

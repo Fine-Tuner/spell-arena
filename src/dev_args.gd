@@ -26,6 +26,7 @@ class_name DevArgs
 ##   --no-predict         (클라이언트) 내 캐릭터 예측 끄기 (비교용)
 ##   --walk-test          내 캐릭터가 좌우로 2초씩 왕복 (예측 확인용)
 ##   --self-trace         내 캐릭터 화면 위치를 매 프레임 출력 (움직임 떨림 확인용)
+##   --pos-log            매 프레임 [POS] 시각 월드x y 화면x y 플래그 단계 이동입력x y 출력 (tools/web_qa가 화면 픽셀과 비교)
 ##   --log-events         라운드·사망·구매 등 주요 이벤트를 콘솔에 출력
 ##   --screenshot=경로    화면을 PNG로 저장 (--shot-delay=초, 기본 2초)
 ##

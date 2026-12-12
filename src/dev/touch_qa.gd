@@ -35,7 +35,9 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if _tracing:
 		var me: Vector2 = _my_pos()
-		_trace.append(game._view.world_to_screen(me))
+		# 실제로 그려지는 내 모델 위치 (픽셀에 맞춘 뒤). 없으면 논리 위치
+		var drawn: Vector2 = game._view.debug_model_screen(multiplayer.get_unique_id()) if game._view.has_method("debug_model_screen") else Vector2(-1, -1)
+		_trace.append(drawn if drawn.x >= 0.0 else game._view.world_to_screen(me))
 		_world_trace.append(me)
 		_cam_trace.append(Vector2(game._view._camera.h_offset, game._view._camera.v_offset))
 

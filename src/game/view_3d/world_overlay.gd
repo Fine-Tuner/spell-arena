@@ -53,7 +53,7 @@ func _draw() -> void:
 
 ## 머리 위: [아이콘] 이름 + 체력바
 func _draw_tag(id: int, p: Dictionary) -> void:
-	var head := view.project(p["pos"], 2.0).round()
+	var head := view.project_on_grid(p["pos"], 2.0)
 	var info: Dictionary = _roster.get(id, {})
 	var font := Look.FONT_SMALL
 	var label: String = info.get("name", "?")
