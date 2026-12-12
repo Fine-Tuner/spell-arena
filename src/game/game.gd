@@ -454,7 +454,7 @@ func _fx_demo() -> void:
 ## --touch-demo: 가짜 터치(조이스틱 + 화염구 버튼 끌기)를 넣어서 모바일 조작을 화면으로 확인
 func _touch_demo() -> void:
 	var xf := get_viewport().get_final_transform()
-	var stick := Vector2(70, 290)
+	var stick: Vector2 = _touch.stick_center()
 	_fake_touch(0, xf * stick, true)
 	_fake_drag(0, xf * (stick + Vector2(18, -12)))
 	var btn: Vector2 = _touch.buttons()[Tuning.Spell.FIREBALL][0]

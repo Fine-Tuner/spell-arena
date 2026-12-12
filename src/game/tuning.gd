@@ -89,7 +89,7 @@ const SPELLS := {
 		"name": "반사막", "cooldown": 9.0, "duration": 1.0, "cost": 10, "upgrade_cost": 8,
 	},
 	Spell.BLINK: {
-		"name": "점멸", "cooldown": 7.0, "range": 110.0, "cost": 0, "upgrade_cost": 8,
+		"name": "점멸", "cooldown": 7.0, "range": 75.0, "cost": 0, "upgrade_cost": 8,
 	},
 }
 const STARTING_SPELLS: Array[int] = [Spell.FIREBALL, Spell.BLINK]

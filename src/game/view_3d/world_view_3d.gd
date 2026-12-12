@@ -17,6 +17,7 @@ const CAMERA_SIZE := 15.0          ## 화면 세로에 보이는 높이 (m). 작
 const CAMERA_SIZE_MOBILE := 9.5    ## 모바일: 폰 화면이 작아서 1.6배 확대하고, 대신 카메라가 내 캐릭터를 따라간다
 const FOLLOW_SPEED := 8.0          ## 모바일 카메라가 크게 튄 내 캐릭터(점멸·부활)를 따라잡는 빠르기
 const FOLLOW_SNAP_DISTANCE := 0.4  ## 이보다 가까우면 카메라를 캐릭터에 딱 붙인다 (m)
+const MOTION_MOBILE := 0.45       ## 모바일: 걸을 때 몸·팔 흔들림 배율 (확대된 화면에서 꿈틀거려 보이지 않게)
 const MODEL_SCALE := 1.3           ## 캐릭터를 판정 크기보다 크게 그린다 (작으면 안 읽힌다)
 const CAMERA_TARGET := Vector3(0, 0, 0.9)    ## 화면 아래 HUD를 피하려고 시선을 살짝 아래로
 const AMBIENT := Color("#4a4266")  ## 그늘 색 (보랏빛 그림자)
@@ -128,6 +129,8 @@ func set_mobile_camera(on: bool) -> void:
 	_camera.size = CAMERA_SIZE_MOBILE if on else CAMERA_SIZE
 	_follow_offset = Vector2.ZERO
 	_follow_goal = Vector2.ZERO
+	for model: WizardModel in _models.values():
+		model.motion = MOTION_MOBILE if on else 1.0
 	_apply_camera_offset()
 
 
@@ -270,6 +273,7 @@ func _sync_players(players: Dictionary, roster: Dictionary, delta: float) -> voi
 		if model == null:
 			model = WizardModel.new(Look.player_color(roster, id))
 			model.scale = Vector3.ONE * MODEL_SCALE
+			model.motion = MOTION_MOBILE if _follow else 1.0
 			_players_root.add_child(model)
 			_models[id] = model
 		var flags := int(entry["fl"])

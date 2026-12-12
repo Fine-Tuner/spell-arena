@@ -163,7 +163,7 @@ const VW = PORTRAIT ? 390 : 844, VH = PORTRAIT ? 844 : 390
 const cssPerLogical = VW / VH > 640 / 360 ? VH / 360 : VW / 640
 const LW = VW / cssPerLogical, LH = VH / cssPerLogical
 const css = (lx, ly) => [lx * cssPerLogical, ly * cssPerLogical]
-const STICK = [90, LH - 110]
+const STICK = [86, LH - 86]   // 고정 조이스틱 중심 (touch_controls.gd stick_center)
 const FIRE_BTN = [LW - 58, LH - 58]
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [-1, 1], [1, -1]].map(([x, y]) => { const l = Math.hypot(x, y); return [x / l, y / l] })
 const deg = (a) => a * 180 / Math.PI
@@ -477,11 +477,11 @@ if (ONLY.includes('aim')) {
 }
 
 // 4) 촬영: 영상처럼 왼쪽 아래로 1.2초 걷는 동안 캐릭터를 화면 고정 위치로 잘라 연속 프레임으로 (눈으로 비교)
-for (const [name, d] of [['film', [-0.6, 0.8]], ['film_up', [0.04, -1]]]) {
+for (const [name, d] of [['film', [-0.6, 0.8]], ['film_up', [0.04, -1]], ['film_right', [1, 0.02]]]) {
   if (!ONLY.includes('film')) break
   await goCenter()
   const [sx, sy] = css(...STICK)
-  const [ex, ey] = css(STICK[0] + d[0] * 34, STICK[1] + d[1] * 34)
+  const [ex, ey] = css(STICK[0] + d[0] * 46, STICK[1] + d[1] * 46)   // 판 반지름(40)보다 멀리 = 최대 속도
   const { frames } = await recordWhile(60, async () => {
     await touch('touchStart', [[sx, sy, 0]]); await sleep(30); await touch('touchMove', [[ex, ey, 0]])
   })
@@ -489,17 +489,36 @@ for (const [name, d] of [['film', [-0.6, 0.8]], ['film_up', [0.04, -1]]]) {
   const cs = track(frames)
   const c = cs[30] || cs.find(Boolean)
   const bw = 70, bh = 95, x0 = Math.round(c.x - bw / 2), y0 = Math.round(c.y - bh * 0.6), Z = 2
-  const pick = Array.from({ length: 14 }, (_, k) => 30 + k)
-  const strip = new PNG({ width: bw * pick.length * Z, height: bh * Z })
+  // 연속 24프레임을 12×2 격자로 (60fps 기준 0.4초)
+  const pick = Array.from({ length: 24 }, (_, k) => 30 + k)
+  const COLS = 12
+  const strip = new PNG({ width: bw * COLS * Z, height: bh * Z * 2 })
   pick.forEach((fi, k) => {
     const f = frames[fi]
+    const ox = (k % COLS) * bw * Z, oy = Math.floor(k / COLS) * bh * Z
     for (let y = 0; y < bh * Z; y++) for (let x = 0; x < bw * Z; x++) {
       const si = ((y0 + Math.floor(y / Z)) * f.w + x0 + Math.floor(x / Z)) * 4
-      f.data.copy(strip.data, (y * strip.width + k * bw * Z + x) * 4, si, si + 4)
+      f.data.copy(strip.data, ((oy + y) * strip.width + ox + x) * 4, si, si + 4)
     }
   })
   fs.writeFileSync(path.join(OUT, `${name}.png`), PNG.sync.write(strip))
-  say(`[QA film] ${name}.png 저장 (연속 ${pick.length}프레임)`)
+  // 꿈틀거림 수치: 로브 색 윤곽이 프레임마다 얼마나 바뀌나 (바뀐 픽셀 / 윤곽 픽셀). 카메라가 캐릭터에 고정이라 몸 동작만 잡힌다
+  const masks = pick.map((fi) => {
+    const f = frames[fi], m = new Uint8Array(bw * bh)
+    let n = 0
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+      const i = ((y0 + y) * f.w + x0 + x) * 4
+      if (isRobe(f.data[i], f.data[i + 1], f.data[i + 2])) { m[y * bw + x] = 1; n++ }
+    }
+    return { m, n }
+  })
+  let changed = 0, area = 0
+  for (let k = 1; k < masks.length; k++) {
+    for (let i = 0; i < bw * bh; i++) if (masks[k].m[i] !== masks[k - 1].m[i]) changed++
+    area += masks[k].n
+  }
+  const wiggle = (100 * changed / Math.max(area, 1))
+  say(`[QA film] ${name}.png 저장 (연속 ${pick.length}프레임) | 꿈틀거림(로브 윤곽 프레임당 변화) ${wiggle.toFixed(1)}%`)
 }
 
 const mx = (a) => (a.length ? Math.max(...a) : NaN)
