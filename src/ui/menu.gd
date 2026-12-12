@@ -49,6 +49,7 @@ func _ready() -> void:
 	Net.connected.connect(_on_connected)          # 개발용 IP 접속
 	Net.connect_failed.connect(func() -> void: _on_failed("접속하지 못했어요"))
 
+	_add_log_button()
 	_name.text = Net.player_name
 	_status.text = Net.last_message
 	Net.last_message = ""
@@ -161,6 +162,24 @@ func _animate_background(delta: float) -> void:
 		roster[i + 1] = {"slot": i}
 	var frame := {"t": 0, "ph": Tuning.Phase.WARMUP, "ar": Tuning.ARENA_RADIUS, "aw": false, "p": players, "j": {}}
 	_background.render(frame, roster, 0, delta)
+
+
+## "연결 기록 복사": 멀티 플레이 중 튕겼을 때 원인을 알 수 있게 연결 기록(NetLog)을 클립보드로.
+## 방금 원하지 않게 게임이 끝났으면 눈에 띄게 노란색으로
+func _add_log_button() -> void:
+	var b := Button.new()
+	b.text = "연결 기록 복사"
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_override("font", Look.FONT_SMALL)
+	b.add_theme_font_size_override("font_size", 9)
+	if NetLog.unexpected_leave:
+		b.text = "연결 기록 복사 (방금 끊긴 원인)"
+		b.add_theme_color_override("font_color", Color("#ffd84d"))
+	b.pressed.connect(func() -> void:
+		NetLog.copy_to_clipboard()
+		b.text = "복사했어요! 메신저에 붙여넣어 보내 주세요")
+	_status.get_parent().add_child(b)
+	_status.get_parent().move_child(b, _status.get_index() + 1)
 
 
 # ─────────────────────────── 개발용 옵션 ───────────────────────────

@@ -15,8 +15,9 @@ const UNIT := 0.05                 ## 시뮬 1단위 = 5cm (아레나 반지름 
 const CAMERA_PITCH := 42.0         ## 내려다보는 각도 (도). 낮을수록 캐릭터 얼굴·몸이 잘 보인다
 const CAMERA_SIZE := 15.0          ## 화면 세로에 보이는 높이 (m). 작을수록 확대. 월드 끝까지 보이게
 const CAMERA_SIZE_MOBILE := 9.5    ## 모바일: 폰 화면이 작아서 1.6배 확대하고, 대신 카메라가 내 캐릭터를 따라간다
-const FOLLOW_SPEED := 6.0          ## 모바일 카메라가 내 캐릭터를 따라가는 빠르기 (클수록 바짝)
-const FOLLOW_MARGIN := 2.0         ## 모바일: 렌더링 영역을 사방으로 넓히는 픽셀 (소수점 이동 때 가장자리가 비지 않게)
+const FOLLOW_SPEED := 8.0          ## 모바일 카메라가 크게 튄 내 캐릭터(점멸·부활)를 따라잡는 빠르기
+const FOLLOW_SNAP_DISTANCE := 0.4  ## 이보다 가까우면 카메라를 캐릭터에 딱 붙인다 (m)
+const MOTION_MOBILE := 0.45       ## 모바일: 걸을 때 몸·팔 흔들림 배율 (확대된 화면에서 꿈틀거려 보이지 않게)
 const MODEL_SCALE := 1.3           ## 캐릭터를 판정 크기보다 크게 그린다 (작으면 안 읽힌다)
 const CAMERA_TARGET := Vector3(0, 0, 0.9)    ## 화면 아래 HUD를 피하려고 시선을 살짝 아래로
 const AMBIENT := Color("#4a4266")  ## 그늘 색 (보랏빛 그림자)
@@ -38,8 +39,8 @@ var _frame := {}
 var _shake := 0.0
 var show_tags := true      ## 이름·체력바 표시 (메뉴 배경에서는 끈다)
 var _follow := false       ## 모바일 확대 카메라 (set_mobile_camera)
-var _follow_offset := Vector2.ZERO   ## 카메라 평면에서 화면 중심을 옮긴 양 (m, x=오른쪽 y=위). 끊김 없는 값
-var _image_shift := Vector2.ZERO     ## 카메라를 픽셀에 맞추고 남은 소수점만큼 완성된 화면을 옮긴 양 (화면 px)
+var _follow_offset := Vector2.ZERO   ## 카메라 평면에서 화면 중심을 옮긴 양 (m, x=오른쪽 y=위). 부드럽게 따라가는 값
+var _follow_goal := Vector2.ZERO     ## 카메라가 가려는 곳 = 내 캐릭터 (같은 단위)
 var _shake_px := Vector2i.ZERO
 
 
@@ -127,12 +128,9 @@ func set_mobile_camera(on: bool) -> void:
 	_follow = on
 	_camera.size = CAMERA_SIZE_MOBILE if on else CAMERA_SIZE
 	_follow_offset = Vector2.ZERO
-	# 화면을 소수점 픽셀만큼 옮길 때 가장자리가 비지 않게 렌더링 영역을 사방 2픽셀 넓힌다
-	var margin := FOLLOW_MARGIN if on else 0.0
-	_container.offset_left = -margin
-	_container.offset_top = -margin
-	_container.offset_right = margin
-	_container.offset_bottom = margin
+	_follow_goal = Vector2.ZERO
+	for model: WizardModel in _models.values():
+		model.motion = MOTION_MOBILE if on else 1.0
 	_apply_camera_offset()
 
 
@@ -142,6 +140,13 @@ func project(world_pos: Vector2, height: float = 0.0) -> Vector2:
 
 
 ## 시뮬 좌표 → 실제 화면 좌표 (렌더링 영역 여백·소수점 이동까지 반영. 터치·마우스와 같은 좌표)
+## 캐릭터에 붙는 표시(이름·체력바)용: 몸과 똑같이 픽셀에 맞춘 발 위치 + 높이만큼(정수 픽셀).
+## 각각 따로 반올림하면 걷는 동안 체력바가 몸에 대해 1픽셀씩 들썩인다
+func project_on_grid(world_pos: Vector2, height: float) -> Vector2:
+	var foot := project(world_pos)
+	return foot.round() + (project(world_pos, height) - foot).round()
+
+
 func world_to_screen(world_pos: Vector2) -> Vector2:
 	return project(world_pos) + _container.position
 
@@ -175,11 +180,12 @@ func render(frame: Dictionary, roster: Dictionary, me: int, delta: float) -> voi
 	var radius_m := float(frame.get("ar", Tuning.ARENA_RADIUS)) * UNIT
 	_arena.set_state(radius_m, frame.get("aw", false))
 	_fx.arena_radius = radius_m
+	# 카메라를 먼저 옮긴다: 캐릭터를 "이번 프레임 카메라" 기준 픽셀에 맞춰 놓아야 하므로
+	_update_follow(frame.get("p", {}), delta)
+	_update_shake(delta)
 	_sync_players(frame.get("p", {}), roster, delta)
 	_sync_projectiles(frame.get("j", {}))
 	_overlay.update_state(frame, roster, me, delta)
-	_update_follow(frame.get("p", {}), delta)
-	_update_shake(delta)
 
 
 func play_event(ev: Dictionary) -> void:
@@ -267,12 +273,14 @@ func _sync_players(players: Dictionary, roster: Dictionary, delta: float) -> voi
 		if model == null:
 			model = WizardModel.new(Look.player_color(roster, id))
 			model.scale = Vector3.ONE * MODEL_SCALE
+			model.motion = MOTION_MOBILE if _follow else 1.0
 			_players_root.add_child(model)
 			_models[id] = model
 		var flags := int(entry["fl"])
 		var alive := (flags & PlayerState.FLAG_ALIVE) != 0
 		model.visible = alive or model.dying > 0.0
 		model.position = to3d(entry["pos"])
+		_snap_to_pixel(model)
 		model.is_local = id == _me
 		model.allow_dash = int(_frame.get("ph", Tuning.Phase.WARMUP)) in [Tuning.Phase.WARMUP, Tuning.Phase.FIGHT]
 		model.update_state(entry, delta)
@@ -338,26 +346,47 @@ func _update_follow(players: Dictionary, delta: float) -> void:
 	var goal := Vector2.ZERO
 	var entry: Dictionary = players.get(_me, {})
 	if not entry.is_empty() and (int(entry["fl"]) & PlayerState.FLAG_ALIVE) != 0:
-		var d := to3d(entry["pos"], 0.5) - CAMERA_TARGET
+		var d := to3d(entry["pos"]) - CAMERA_TARGET   # 발 위치 (캐릭터를 맞추는 기준점과 같아야 픽셀이 딱 맞는다)
 		var pitch := deg_to_rad(CAMERA_PITCH)
 		# 바닥의 한 점이 카메라 평면에서 어디에 있나: 오른쪽 = x, 위 = 높이·cos - 앞뒤·sin
 		goal = Vector2(d.x, d.y * cos(pitch) - d.z * sin(pitch))
 	var aspect := float(_viewport.size.x) / maxf(_viewport.size.y, 1.0)
 	var room := (CAMERA_SIZE - _camera.size) * 0.5
 	goal = goal.clamp(Vector2(-room * aspect, -room), Vector2(room * aspect, room))
-	_follow_offset = _follow_offset.lerp(goal, 1.0 - exp(-FOLLOW_SPEED * delta))
+	_follow_goal = goal
+	# 평소에는 딱 붙어서 따라간다 (따라오는 거리가 프레임마다 달라지면 캐릭터가 화면에서 1픽셀씩 떤다).
+	# 점멸·부활처럼 크게 튈 때만 부드럽게 따라간다.
+	if _follow_offset.distance_to(goal) > FOLLOW_SNAP_DISTANCE:
+		_follow_offset = _follow_offset.lerp(goal, 1.0 - exp(-FOLLOW_SPEED * delta))
+	else:
+		_follow_offset = goal
 
 
 ## 카메라는 저해상도 픽셀 단위로만 옮긴다 → 바닥 타일·용암 도트가 떨리지 않는다 (직교 카메라라 가능).
-## 반올림하고 남은 소수점은 완성된 화면 그림을 그만큼 옮겨서 메운다. 폰 화면은 저해상도의 2~3배라
-## 소수점 이동도 실제 화면에서는 부드럽게 보인다 → 카메라가 끊김 없이 따라가고, 내 캐릭터가 화면에서 앞뒤로 떨지 않는다.
+## 그리고 "내 캐릭터의 픽셀 위치 - 따라오는 거리(정수)"에 둔다. 캐릭터도 픽셀에 맞춰 그리므로(_snap_to_pixel)
+## 걷는 동안 캐릭터는 화면의 같은 픽셀에 딱 고정되고 배경만 픽셀 단위로 흐른다.
+## (예전: 카메라와 캐릭터가 서로 다른 순간에 픽셀을 넘어서, 걷는 캐릭터가 화면에서 1픽셀씩 앞뒤로 떨렸다)
 func _apply_camera_offset() -> void:
 	var meters_per_pixel := _camera.size / maxf(_viewport.size.y, 1.0)
-	var exact := _follow_offset / meters_per_pixel
-	var px := exact.round()
+	var goal_px := _follow_goal / meters_per_pixel
+	var lag_px := ((_follow_goal - _follow_offset) / meters_per_pixel).round()   # 부드럽게 따라오는 거리 (정수 픽셀)
+	var px := goal_px.round() - lag_px
 	_camera.h_offset = (px.x + _shake_px.x) * meters_per_pixel
 	_camera.v_offset = (px.y + _shake_px.y) * meters_per_pixel
-	# 카메라가 오른쪽으로 덜 간 만큼(px < exact) 그림을 왼쪽으로, 위로 덜 간 만큼 그림을 아래로
-	_image_shift = Vector2(px.x - exact.x, exact.y - px.y) if _follow else Vector2.ZERO
-	var margin := FOLLOW_MARGIN if _follow else 0.0
-	_container.position = Vector2(-margin, -margin) + _image_shift
+
+
+## 디버그(--pos-log): 내 모델이 실제로 그려지는 화면(저해상도) 위치
+func debug_model_screen(id: int) -> Vector2:
+	var m: Node3D = _models.get(id)
+	return _camera.unproject_position(m.position) if m else Vector2(-1, -1)
+
+
+## 모델을 화면 픽셀 격자에 맞춘다 (카메라 평면에서 반올림한 만큼만 옮김). 모바일 따라가는 카메라에서만
+func _snap_to_pixel(node: Node3D) -> void:
+	if not _follow:
+		return
+	var sp := _camera.unproject_position(node.position)
+	var d := sp.round() - sp
+	var meters_per_pixel := _camera.size / maxf(_viewport.size.y, 1.0)
+	var basis := _camera.global_transform.basis
+	node.position += basis.x * (d.x * meters_per_pixel) - basis.y * (d.y * meters_per_pixel)

@@ -47,6 +47,12 @@ var _log_events := DevArgs.has("log-events")   ## 주요 이벤트를 콘솔에 
 var _last_frame := {}
 var _self_trace := DevArgs.has("self-trace")
 var _walk_test := DevArgs.has("walk-test")
+var _pos_log := DevArgs.has("pos-log")
+# ── 연결 기록 (NetLog) ──
+var _last_input_ms := {}          ## 방장: {참가자 id: 마지막 입력 받은 시각}
+var _joined_ms := {}              ## 방장: {참가자 id: 들어온 시각}
+var _stalled := false             ## 참가자: 지금 "방장 응답 없음" 상태인가
+var _summary_timer := 10.0      ## 매 프레임 내 위치·화면 위치를 출력 (웹 QA가 화면 픽셀과 비교)
 
 
 func _ready() -> void:
@@ -64,6 +70,9 @@ func _ready() -> void:
 	_hud.buy_requested.connect(_on_buy_requested)
 	if Net.platform == Tuning.Platform.MOBILE:
 		_setup_touch()
+	NetLog.add("[game] enter: %s, mode=%s, room=%s, platform=%s" % [
+		"host" if multiplayer.is_server() else "client", Net.mode(), Online.room_code,
+		"mobile" if Net.platform == Tuning.Platform.MOBILE else "pc"])
 
 	if multiplayer.is_server():
 		_sim = Sim.new()
@@ -119,6 +128,19 @@ func _process(delta: float) -> void:
 	if _self_trace and frame.get("p", {}).has(me):  # --self-trace: 내 캐릭터 화면 위치를 매 프레임 기록 (떨림 확인용)
 		print("[SELF] %.4f %s" % [delta, frame["p"][me]["pos"]])
 	_check_host_stall()
+	_log_summary(delta, frame)
+	if _pos_log and frame.get("p", {}).has(me):
+		var e: Dictionary = frame["p"][me]
+		var sp: Vector2 = _view.world_to_screen(e["pos"])
+		var ms: Vector2 = _view.debug_model_screen(me) if _view.has_method("debug_model_screen") else Vector2(-1, -1)
+		print("[POS] %d %.2f %.2f %.1f %.1f %d %d %.2f %.2f %.2f %.2f" % [Time.get_ticks_msec(), e["pos"].x, e["pos"].y, sp.x, sp.y,
+			int(e["fl"]), int(frame.get("ph", 0)), _input.state.move_dir.x, _input.state.move_dir.y, ms.x, ms.y])
+		var js: Dictionary = frame.get("j", {})
+		for jid: int in js:
+			if int(js[jid]["o"]) == me:
+				var jp: Vector2 = js[jid]["pos"]
+				var jsp: Vector2 = _view.world_to_screen(jp)
+				print("[PROJ] %d %d %.2f %.2f %.1f %.1f %.4f" % [Time.get_ticks_msec(), jid, jp.x, jp.y, jsp.x, jsp.y, float(js[jid]["a"])])
 	_input.observe(frame, me)
 	_view.render(frame, _roster, me, delta)
 	_hud.render(frame, _roster, me, multiplayer.is_server(), _status_line())
@@ -181,6 +203,13 @@ func _host_tick(delta: float) -> void:
 
 
 func _on_peer_disconnected(id: int) -> void:
+	var now := Time.get_ticks_msec()
+	NetLog.add("[game] player %d left: in room %.0fs, last input %.1fs ago, phase=%s" % [
+		id, (now - int(_joined_ms.get(id, now))) / 1000.0,
+		(now - int(_last_input_ms.get(id, now))) / 1000.0 if _last_input_ms.has(id) else -1.0,
+		_phase_name(_sim.phase)])
+	_last_input_ms.erase(id)
+	_joined_ms.erase(id)
 	_ready_peers.erase(id)
 	_sim.remove_player(id)
 
@@ -238,6 +267,8 @@ func _client_ready(player_name: String, platform: int) -> void:
 		multiplayer.multiplayer_peer.disconnect_peer(id)
 		return
 	_ready_peers.append(id)
+	_joined_ms[id] = Time.get_ticks_msec()
+	NetLog.add("[game] player %d (%s) joined, players=%d" % [id, player_name, _sim.players.size() + 1])
 	var safe_platform := Tuning.Platform.MOBILE if platform == Tuning.Platform.MOBILE else Tuning.Platform.PC
 	_sim.add_player(id, Net.clean_name(player_name, id), safe_platform)
 
@@ -263,6 +294,7 @@ func _request_buy(spell: int) -> void:
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
 func _submit_input(data: Array) -> void:
 	if multiplayer.is_server():
+		_last_input_ms[multiplayer.get_remote_sender_id()] = Time.get_ticks_msec()
 		_sim.queue_input(multiplayer.get_remote_sender_id(), PlayerInput.from_array(data))
 
 
@@ -325,6 +357,8 @@ func _with_predicted_self(frame: Dictionary, delta: float) -> Dictionary:
 
 
 func _play_event(ev: Dictionary) -> void:
+	if ev["type"] in ["round_start", "match_end", "match_abort"]:
+		NetLog.add("[game] event %s %s" % [ev["type"], ev.get("round", "")])
 	if _log_events and ev["type"] in ["round_start", "fight", "round_end", "death", "match_end", "match_abort", "shrink", "buy"]:
 		var info := ev.duplicate()
 		info.erase("t")
@@ -343,7 +377,11 @@ func _check_host_stall() -> void:
 		return
 	var silent := (Time.get_ticks_msec() - _last_snapshot_ms) / 1000.0
 	_hud.set_stall(silent > Tuning.HOST_STALL_WARN)
+	if (silent > Tuning.HOST_STALL_WARN) != _stalled:
+		_stalled = silent > Tuning.HOST_STALL_WARN
+		NetLog.add("[game] host snapshots %s (silent %.1fs, ping was %dms)" % ["STOPPED" if _stalled else "resumed", silent, _ping_ms])
 	if silent > Tuning.HOST_STALL_LEAVE:
+		NetLog.add("[game] host silent %.0fs → leave" % silent)
 		_leave("방장의 응답이 없어서 방을 나왔어요. (방장이 탭을 옮기거나 화면을 끄면 게임이 멈춰요)")
 
 
@@ -361,6 +399,9 @@ func _leave(message: String = "") -> void:
 	if _leaving:
 		return
 	_leaving = true
+	NetLog.add("[game] leave game screen: %s" % (message if message != "" else "내가 나가기를 누름"))
+	NetLog.unexpected_leave = message != ""
+	NetLog.save()
 	LanDiscovery.stop_announcing()
 	Net.last_message = message
 	Net.leave()
@@ -413,7 +454,7 @@ func _fx_demo() -> void:
 ## --touch-demo: 가짜 터치(조이스틱 + 화염구 버튼 끌기)를 넣어서 모바일 조작을 화면으로 확인
 func _touch_demo() -> void:
 	var xf := get_viewport().get_final_transform()
-	var stick := Vector2(70, 290)
+	var stick: Vector2 = _touch.stick_center()
 	_fake_touch(0, xf * stick, true)
 	_fake_drag(0, xf * (stick + Vector2(18, -12)))
 	var btn: Vector2 = _touch.buttons()[Tuning.Spell.FIREBALL][0]
@@ -449,3 +490,27 @@ func _print_test_state() -> void:
 		var p: Dictionary = frame["p"][id]
 		summary.append("%s%s hp=%d" % [_roster.get(id, {}).get("name", id), (p["pos"] as Vector2).round(), roundi(p.get("hp", 0))])
 	print("[TEST %s] phase=%s proj=%d | %s" % [role, frame.get("ph"), frame.get("j", {}).size(), " | ".join(summary)])
+
+
+# ─────────────────────────── 연결 기록 ───────────────────────────
+
+## 10초마다 한 줄 요약: 방장은 참가자별 마지막 입력, 참가자는 ping·마지막 스냅샷
+func _log_summary(delta: float, frame: Dictionary) -> void:
+	_summary_timer -= delta
+	if _summary_timer > 0.0:
+		return
+	_summary_timer = 10.0
+	var now := Time.get_ticks_msec()
+	var phase := _phase_name(int(frame.get("ph", 0)))
+	if multiplayer.is_server():
+		var parts := PackedStringArray()
+		for id: int in _ready_peers:
+			parts.append("%d: input %.1fs ago" % [id, (now - int(_last_input_ms.get(id, now))) / 1000.0])
+		NetLog.add("[game] summary host phase=%s players=%d | %s" % [phase, _sim.players.size(), ", ".join(parts) if not parts.is_empty() else "no remote players"])
+	else:
+		NetLog.add("[game] summary client phase=%s ping=%dms last snapshot %.1fs ago" % [phase, _ping_ms, (now - _last_snapshot_ms) / 1000.0])
+
+
+static func _phase_name(phase: int) -> String:
+	var names := ["warmup", "countdown", "fight", "round_end", "shop", "match_end"]
+	return names[phase] if phase >= 0 and phase < names.size() else str(phase)

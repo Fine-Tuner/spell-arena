@@ -35,7 +35,9 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if _tracing:
 		var me: Vector2 = _my_pos()
-		_trace.append(game._view.world_to_screen(me))
+		# 실제로 그려지는 내 모델 위치 (픽셀에 맞춘 뒤). 없으면 논리 위치
+		var drawn: Vector2 = game._view.debug_model_screen(multiplayer.get_unique_id()) if game._view.has_method("debug_model_screen") else Vector2(-1, -1)
+		_trace.append(drawn if drawn.x >= 0.0 else game._view.world_to_screen(me))
 		_world_trace.append(me)
 		_cam_trace.append(Vector2(game._view._camera.h_offset, game._view._camera.v_offset))
 
@@ -73,7 +75,7 @@ func _finish() -> void:
 
 func _test_move(dir: Vector2) -> void:
 	await _until_fight()
-	var stick: Vector2 = Vector2(90, game._touch.size.y - 110)
+	var stick: Vector2 = game._touch.stick_center()
 	_touch(0, stick, true)
 	await get_tree().process_frame
 	_drag(0, stick + dir * 30.0)
@@ -146,7 +148,7 @@ func _measure_jitter(dir: Vector2) -> String:
 func _test_aim(dir: Vector2, press_offset := Vector2.ZERO, walk := Vector2.ZERO) -> void:
 	await _until_fight()
 	var btn: Vector2 = game._touch.buttons()[Tuning.Spell.FIREBALL][0] + press_offset
-	var stick: Vector2 = Vector2(90, game._touch.size.y - 110)
+	var stick: Vector2 = game._touch.stick_center()
 	if walk != Vector2.ZERO:
 		_touch(0, stick, true)
 		await get_tree().process_frame

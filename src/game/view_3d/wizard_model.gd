@@ -79,6 +79,9 @@ const CAST_KEYS := [
 ]
 const CAST_TIME := 0.5
 
+## 걸을 때 몸·팔·골반·머리 흔들림 배율 (1 = 원래). 모바일은 1.6배 확대되고 카메라가 캐릭터에 고정이라
+## 원래 크기(30px)에서 읽히라고 키워 둔 흔들림이 "꿈틀거림"으로 보여서 WorldView3D가 줄여서 넣는다
+var motion := 1.0
 var color := Color.WHITE
 var style: Dictionary
 
@@ -423,6 +426,17 @@ func update_state(entry: Dictionary, delta: float) -> void:
 	var sway := 0.015 * c * w
 	var bob := BOB * w * cos(2.0 * _gait)                 # 디딜 때 가장 낮고 다리가 지나갈 때 가장 높다
 	var staff_bounce := 0.025 * cos(2.0 * _gait + 0.6) * w   # 지팡이 손이 걸음보다 살짝 늦게 통통
+	# 다리 말고 몸·팔 흔들림을 motion 배율로 (모바일은 크게 확대돼서 줄인다. 다리는 그대로 = 발이 미끄러지지 않게)
+	arm_staff *= motion
+	arm_free *= motion
+	flare_staff *= motion
+	flare_free *= motion
+	hip_yaw *= motion
+	hip_roll *= motion
+	torso_yaw *= motion
+	sway *= motion
+	bob *= motion
+	staff_bounce *= motion
 
 	# 숨쉬기 (서 있을 때)
 	_idle_t += dt
@@ -476,7 +490,7 @@ func update_state(entry: Dictionary, delta: float) -> void:
 	_squash = _spring(_squash, 0.0, 22.0, 0.35, dt)
 	# 2차 동작: 모자 끝·로브 자락이 몸보다 늦게 따라온다
 	var accel_local := to_local * _accel
-	_hat_x = _spring(_hat_x, -float(style["hat_bend"]) - _pitch.x * 0.9 - accel_local.z * 0.012 + 0.12 * w * cos(2.0 * _gait - 0.8), 16.0, 0.3, dt)
+	_hat_x = _spring(_hat_x, -float(style["hat_bend"]) - _pitch.x * 0.9 - accel_local.z * 0.012 + 0.12 * motion * w * cos(2.0 * _gait - 0.8), 16.0, 0.3, dt)
 	_hat_z = _spring(_hat_z, -_roll.x * 0.9 - hip_roll * 0.5 + accel_local.x * 0.012, 16.0, 0.3, dt)
 	_skirt_x = _spring(_skirt_x, 0.14 * w * (1.0 if not backwards else -1.0) + clampf(accel_local.z * 0.006, -0.12, 0.12) + 0.15 * dw, 18.0, 0.45, dt)
 
@@ -498,8 +512,12 @@ func update_state(entry: Dictionary, delta: float) -> void:
 	_torso.scale.y = 1.0 + 0.015 * breath * idle
 	# 머리: 걸음에 살짝 늦게 끄덕 + 카메라 쪽을 조금 돌아봄 (얼굴이 보이게, 시전 중엔 정면)
 	var cam_local := to_local * Vector3(0, 0, 1)
-	var look_cam := clampf(atan2(cam_local.x, cam_local.z) * 0.4, -0.6, 0.6) * (1.0 - cw) * (1.0 - minf(kw, 1.0))
-	_head.rotation = Vector3(-0.08 + 0.05 * w * sin(2.0 * _gait - 0.6) - torso_pitch * 0.4, look_cam - torso_yaw * 0.6, hip_roll * 0.3)
+	# 카메라를 등지면(각도 ±180° 근처) 돌아볼 방향이 왼쪽↔오른쪽으로 뒤집힌다 → 위로 걸을 때 머리가 좌우로 휙휙 떨렸다.
+	# 등질수록 돌아보기를 0으로 줄여서 끊김 없이 이어지게 한다
+	var cam_angle := atan2(cam_local.x, cam_local.z)
+	var behind_fade := clampf((PI - absf(cam_angle)) / 1.2, 0.0, 1.0)
+	var look_cam := clampf(cam_angle * 0.4, -0.6, 0.6) * behind_fade * (1.0 - cw) * (1.0 - minf(kw, 1.0))
+	_head.rotation = Vector3(-0.08 + 0.05 * motion * w * sin(2.0 * _gait - 0.6) - torso_pitch * 0.4, look_cam - torso_yaw * 0.6, hip_roll * 0.3)
 	_hat.rotation.x = -0.34 - 0.08 * w
 	_arms[0].rotation = Vector3(arm_staff, 0.0, arm_spread + flare_staff)
 	_arms[1].rotation = Vector3(arm_free, 0.0, -arm_spread - flare_free)

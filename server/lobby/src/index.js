@@ -16,6 +16,7 @@
 //     signal {to, data}          같은 방의 상대에게 WebRTC 연결 정보 전달
 //     update {players, playing}  (방장) 인원·진행 상태 갱신
 //     leave                      방에서 나가기 (웹소켓은 유지 → 로비 화면으로)
+//     ping                       살아 있음 신호 (방에 있는 동안 20초마다). 서버가 자동으로 pong 응답
 //   서버 → 클라이언트
 //     rooms {rooms}              방 목록
 //     hosted {code, id, ice}     방을 만들었음
@@ -52,6 +53,9 @@ export class Lobby {
 	constructor(ctx, env) {
 		this.ctx = ctx;
 		this.env = env;
+		// 클라이언트의 "살아 있음" 신호에 자동으로 답한다. 이 응답은 잠든(휴면) 객체를 깨우지 않아서 비용이 안 든다.
+		// (아무 말 없는 웹소켓은 휴대폰 망·브라우저가 끊을 수 있어서, 방에 있는 동안 20초마다 보낸다)
+		this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
 	}
 
 	async fetch(request) {

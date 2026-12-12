@@ -200,7 +200,7 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 	_start_button.visible = is_host and phase == Tuning.Phase.WARMUP
 	_bot_buttons.visible = _start_button.visible
 	if phase == Tuning.Phase.WARMUP:
-		_controls.text = "왼쪽 화면: 이동\n오른쪽 버튼: 스킬 (끌어서 조준)" if _mobile \
+		_controls.text = "왼쪽 조이스틱: 이동\n오른쪽 버튼: 스킬 (끌어서 조준)" if _mobile \
 			else "우클릭·WASD  이동\nQ E R F Space  스킬\nEsc  메뉴 · F11  전체화면"
 	else:
 		_controls.text = ""

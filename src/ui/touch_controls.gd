@@ -1,7 +1,7 @@
 class_name TouchControls
 extends Control
 ## 모바일 조작.
-##   왼쪽 화면: 아무 곳이나 누르면 그 자리에 가상 조이스틱이 생긴다 (끌면 이동)
+##   왼쪽 아래: 늘 보이는 고정 조이스틱. 그 근처를 누르고 끌면 이동 (조이스틱 자리는 움직이지 않는다)
 ##   오른쪽 아래: 스킬 버튼. 누른 채 끌면 조준선이 보이고 떼면 그 방향으로 시전.
 ##               그냥 탭하면 가장 가까운 적에게 자동 조준 (반사막은 즉시, 점멸은 바라보는 방향)
 ##
@@ -10,8 +10,12 @@ extends Control
 
 signal aim_changed(spell: int, dir: Vector2, active: bool)
 
-const STICK_RADIUS := 36.0
-const STICK_ZONE := 0.42           ## 화면 왼쪽 이 비율까지 조이스틱 영역
+const STICK_RADIUS := 40.0         ## 조이스틱 판 반지름 (손잡이가 움직이는 범위)
+const STICK_KNOB := 16.0           ## 손잡이 반지름
+const STICK_MARGIN := 86.0         ## 화면 왼쪽·아래 끝 ~ 조이스틱 중심
+const STICK_GRAB := 110.0          ## 조이스틱 중심에서 이 거리 안을 누르면 조이스틱을 잡는다 (조금 빗나가도 되게)
+const STICK_ZONE := 0.42           ## 단, 화면 왼쪽 이 비율 안에서만
+const STICK_DEADZONE := 6.0        ## 손잡이를 이보다 덜 밀면 멈춤 (손가락이 살짝 흔들려도 안 움직이게)
 const DEADZONE := 10.0             ## 이보다 덜 끌면 "탭"
 const MAIN_BUTTON := 32.0          ## 화염구 (반지름, 640×360 기준 픽셀). 폰에서 엄지로 누르기 편한 크기
 const SMALL_BUTTON := 22.0
@@ -90,9 +94,9 @@ func _on_press(finger: int, pos: Vector2) -> void:
 		_aim_pos = pos
 		_aim_start = pos
 		get_viewport().set_input_as_handled()
-	elif pos.x < size.x * STICK_ZONE and _stick_finger == -1:
+	elif pos.x < size.x * STICK_ZONE and pos.distance_to(stick_center()) <= STICK_GRAB and _stick_finger == -1:
 		_stick_finger = finger
-		_stick_origin = pos
+		_stick_origin = stick_center()
 		_stick_pos = pos
 		_update_stick()
 		get_viewport().set_input_as_handled()
@@ -116,17 +120,20 @@ func _release_all() -> void:
 	aim_changed.emit(_aim_spell, Vector2.ZERO, false)
 
 
+## 고정 조이스틱 중심 (왼쪽 아래)
+func stick_center() -> Vector2:
+	return Vector2(STICK_MARGIN, size.y - STICK_MARGIN)
+
+
 func _update_stick() -> void:
-	var offset := _stick_pos - _stick_origin
-	# 손가락이 반지름 밖으로 나가면 조이스틱 중심이 따라온다 (방향 바꾸기 쉽게)
-	if offset.length() > STICK_RADIUS:
-		_stick_origin = _stick_pos - offset.normalized() * STICK_RADIUS
-		offset = _stick_pos - _stick_origin
+	# 조이스틱 자리는 고정. 손가락이 판 밖으로 나가도 방향만 따르고 세기는 최대
+	var offset := (_stick_pos - _stick_origin).limit_length(STICK_RADIUS)
 	# 화면에서 끈 방향 → 월드 방향. 카메라가 42° 기울어 있어서 그대로 쓰면 대각선이 눕고 위아래가 느려 보인다
-	if offset.length() <= 3.0:
+	if offset.length() <= STICK_DEADZONE:
 		input.touch_move = Vector2.ZERO
 	else:
-		input.touch_move = _screen_to_world_dir(offset) * (offset.length() / STICK_RADIUS)
+		var strength := clampf((offset.length() - STICK_DEADZONE) / (STICK_RADIUS - STICK_DEADZONE), 0.0, 1.0)
+		input.touch_move = _screen_to_world_dir(offset) * strength
 
 
 func _cast_aimed() -> void:
@@ -188,14 +195,14 @@ func _button_center(spell: int) -> Vector2:
 func _draw() -> void:
 	if not enabled:
 		return
-	# 조이스틱
-	if _stick_finger != -1:
-		draw_circle(_stick_origin, STICK_RADIUS, Color(1, 1, 1, 0.08))
-		draw_arc(_stick_origin, STICK_RADIUS, 0.0, TAU, 32, Color(1, 1, 1, 0.35), 1.5)
-		draw_circle(_stick_pos, 13.0, Color(1, 1, 1, 0.5))
-	else:
-		var hint := Vector2(70, size.y - 70)
-		draw_arc(hint, STICK_RADIUS, 0.0, TAU, 32, Color(1, 1, 1, 0.12), 1.0)
+	# 조이스틱 (늘 같은 자리에 보인다. 잡고 있으면 더 진하게)
+	var held := _stick_finger != -1
+	var stick_c := stick_center()
+	var knob := stick_c + (_stick_pos - stick_c).limit_length(STICK_RADIUS) if held else stick_c
+	draw_circle(stick_c, STICK_RADIUS, Color(0.08, 0.07, 0.1, 0.45 if held else 0.3))
+	draw_arc(stick_c, STICK_RADIUS, 0.0, TAU, 40, Color(1, 1, 1, 0.45 if held else 0.25), 1.5)
+	draw_circle(knob, STICK_KNOB, Color(1, 1, 1, 0.6 if held else 0.3))
+	draw_arc(knob, STICK_KNOB, 0.0, TAU, 24, Color(1, 1, 1, 0.8 if held else 0.45), 1.0)
 
 	# 스킬 버튼
 	var cds: Array = _entry.get("cd", [])
