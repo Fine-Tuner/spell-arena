@@ -27,7 +27,10 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(f).pipe(res)
 })
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
-const base = `http://127.0.0.1:${server.address().port}/index.html?lobby=${encodeURIComponent(LOBBY)}`
+// SITE=https://fine-tuner.github.io/spell-arena/index.html 이면 배포된 사이트를 연다 (LOBBY_URL 없으면 배포된 로비)
+const base = process.env.SITE
+  ? `${process.env.SITE}?lobby=${encodeURIComponent(process.env.LOBBY_URL || 'wss://spell-arena-lobby.fine-tuner.workers.dev/ws')}`
+  : `http://127.0.0.1:${server.address().port}/index.html?lobby=${encodeURIComponent(LOBBY)}`
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const browser = await chromium.launch({ executablePath: CHROME, args: ['--use-angle=metal', '--enable-gpu', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] })
@@ -52,7 +55,13 @@ function native(name, extra) {
 const hostArgs = ['--online-host', '--bot', '--autostart', '--net-log', '--log-events', `--name=Host`]
 const host = process.env.HOST === 'native' ? native('host', hostArgs) : await open('host', hostArgs)
 await sleep(6000)
-const guestArgs = ['--online-quick', '--bot', '--net-log', `--name=Guest`]
+// 방장이 만든 방 코드로 참가 (배포된 로비에서 남의 방에 들어가지 않게)
+let code = ''
+for (let i = 0; i < 40 && !code; i++) {
+  const m = host.logs.map((l) => l.match(/hosted room ([A-Z]{4})/)).find(Boolean)
+  if (m) code = m[1]; else await sleep(250)
+}
+const guestArgs = [code ? `--online-join=${code}` : '--online-quick', '--bot', '--net-log', `--name=Guest`]
 if (MODE === 'close') guestArgs.push(`--drop-lobby-after=${AT}`)
 const guest = process.env.GUEST === 'native' ? native('guest', guestArgs) : await open('guest', guestArgs)
 
