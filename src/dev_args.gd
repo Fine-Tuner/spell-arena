@@ -6,6 +6,7 @@ class_name DevArgs
 ##   --online-quick       온라인 빠른 시작
 ##   --online-join=CODE   온라인 방 코드로 참가
 ##   --relay-only         (온라인) 직접 연결 없이 TURN 중계로만 연결 (휴대폰 데이터 상황 흉내)
+##   --drop-lobby-after=초 (온라인) 그 시간 뒤 로비 웹소켓만 끊는다 (게임 연결은 그대로 → 튕기면 안 됨)
 ##   --host               (개발용 IP 접속) 실행하자마자 방 만들기
 ##   --join=127.0.0.1     실행하자마자 참가
 ##   --bot                내 캐릭터를 AI(BotBrain)가 조종
@@ -31,6 +32,7 @@ class_name DevArgs
 ##   --screenshot=경로    화면을 PNG로 저장 (--shot-delay=초, 기본 2초)
 ##
 ## 예) godot --headless --path . -- --host --bot --test-seconds=5
+## 웹: https://.../index.html?args=--online-host,--bot,--test-seconds=20 (쉼표로 구분)
 
 
 static func has(flag: String) -> bool:
@@ -59,5 +61,21 @@ static func maybe_screenshot(node: Node, quit_after: bool) -> void:
 	)
 
 
+static var _web_args: PackedStringArray = []
+static var _web_parsed := false
+
+
 static func _all() -> PackedStringArray:
-	return OS.get_cmdline_args() + OS.get_cmdline_user_args()
+	return OS.get_cmdline_args() + OS.get_cmdline_user_args() + _web_query_args()
+
+
+## 웹 버전: 주소 뒤 ?args=--online-host,--bot,--test-seconds=20 처럼 붙인 옵션을 읽는다 (디버깅용)
+static func _web_query_args() -> PackedStringArray:
+	if not _web_parsed:
+		_web_parsed = true
+		if OS.has_feature("web"):
+			var raw: Variant = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('args') || ''", true)
+			if raw is String and raw != "":
+				for part: String in (raw as String).split(",", false):
+					_web_args.append(part.strip_edges())
+	return _web_args
