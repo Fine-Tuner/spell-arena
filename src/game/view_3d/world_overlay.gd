@@ -96,6 +96,20 @@ func _draw_effect(e: Dictionary) -> void:
 			_ground_ring(e["pos"], lerpf(8.0, 2.0, k), Color(c, 1.0 - k), 1.0)
 		"ring":
 			_ground_ring(e["pos"], lerpf(e["size"] * 0.3, e["size"], k), Color(c, (1.0 - k) * c.a), 2.0)
+		"shock":
+			# 충격파: 빠르게 퍼지는 굵은 고리(3→1픽셀) + 안쪽 얇은 고리 + 처음 잠깐 사방으로 뻗는 짧은 선
+			var spread := 1.0 - pow(1.0 - k, 3.0)
+			var r: float = lerpf(e["size"] * 0.2, e["size"], spread)
+			_ground_ring(e["pos"], r, Color(c, 1.0 - k), lerpf(3.0, 1.0, k))
+			_ground_ring(e["pos"], r * 0.6, Color(Color.WHITE, (1.0 - k) * 0.7), 1.0)
+			if k < 0.45:
+				var center := view.project(e["pos"], 0.3)
+				var px := view.pixels_per_unit() * r
+				var squash := view.ground_squash()
+				for i in 8:
+					var a2 := TAU * i / 8.0 + 0.2
+					var dir := Vector2(cos(a2), sin(a2) * squash)
+					draw_line((center + dir * px * 0.75).round(), (center + dir * px * 1.15).round(), Color(Color.WHITE, 1.0 - k / 0.45), 1.0)
 		"number":
 			# 피해량 숫자: 위로 떠오르며 사라진다. 치명타는 굵은 2배 크기 + 위에 "치명타!"
 			var p := view.project(e["pos"], 1.6 + k * 0.8).round()
@@ -127,13 +141,29 @@ func _draw_effect(e: Dictionary) -> void:
 			var to := view.project(e["to"], 0.55)
 			var rng := RandomNumberGenerator.new()
 			rng.seed = e["seed"] + int(e["age"] * 30.0)  # 지직거리도록 몇 프레임마다 모양이 바뀜
+			# 끝무렵엔 한 프레임 건너 한 번씩만 그려서 지직지직 꺼진다
+			if k > 0.6 and int(e["age"] * 60.0) % 2 == 0:
+				return
 			var pts := PackedVector2Array([from])
 			var normal := (to - from).orthogonal().normalized()
-			for i in range(1, 7):
-				pts.append((from.lerp(to, i / 7.0) + normal * rng.randf_range(-3.0, 3.0)).round())
+			var segs := 9
+			for i in range(1, segs):
+				pts.append((from.lerp(to, float(i) / segs) + normal * rng.randf_range(-5.0, 5.0)).round())
 			pts.append(to)
-			draw_polyline(pts, Color(c, (1.0 - k) * 0.7), 5.0)
-			draw_polyline(pts, Color(1, 1, 0.85, 1.0 - k * 0.5), 2.0)
+			var glow := Color(c, (1.0 - k) * 0.35)
+			draw_polyline(pts, glow, 9.0)                                  # 바깥 빛
+			draw_polyline(pts, Color(c, (1.0 - k) * 0.85), 4.0)            # 본색
+			draw_polyline(pts, Color(1, 1, 0.92, 1.0 - k * 0.4), 2.0)      # 하얀 심
+			# 곁가지 2개: 중간쯤에서 비스듬히 갈라진다
+			for b in 2:
+				var at: int = rng.randi_range(2, segs - 3)
+				var side := 1.0 if b == 0 else -1.0
+				var branch := PackedVector2Array([pts[at]])
+				var bdir := ((to - from).normalized() * 0.6 + normal * side).normalized()
+				for j in range(1, 4):
+					branch.append((pts[at] + bdir * j * 6.0 + normal * rng.randf_range(-2.0, 2.0)).round())
+				draw_polyline(branch, Color(c, (1.0 - k) * 0.8), 2.0)
+				draw_polyline(branch, Color(1, 1, 0.92, (1.0 - k) * 0.8), 1.0)
 
 
 ## 가운데 정렬 글자 + 검은 테두리 (p = 글자 기준선 가운데)

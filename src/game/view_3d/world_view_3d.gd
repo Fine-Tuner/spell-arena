@@ -198,11 +198,11 @@ func play_event(ev: Dictionary) -> void:
 				model.hit(dir3)
 			var c: Color = Look.SPELL_COLORS.get(int(ev.get("spell", 0)), Color.WHITE)
 			var crit: bool = ev.get("crit", false)   # 치명타: 금빛 별 + 큰 숫자 + 더 센 흔들림
-			_fx.burst(to3d(ev["pos"], 0.6), c, 16, 4.0, 0.4, dir3 + Vector3.UP * 0.5, 50.0)
-			_fx.burst(to3d(ev["pos"], 0.6), Color.WHITE, 6, 2.0, 0.2)
-			_overlay.add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.25, "color": Color.WHITE, "size": 14.0})
+			_fx.impact(to3d(ev["pos"], 0.6), c, dir3, 1.0)
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.3, "color": c.lightened(0.3), "size": 20.0})
 			if crit:
 				_fx.crit_burst(to3d(ev["pos"], 0.7), dir3)
+				_fx.flash(to3d(ev["pos"], 0.7), Look.CRIT_COLOR, 1.6, 0.14)
 				_overlay.add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.4, "color": Look.CRIT_COLOR, "size": 28.0})
 				_overlay.add_effect({"kind": "stars", "pos": ev["pos"], "life": 0.45, "color": Look.CRIT_COLOR, "seed": randi()})
 			var fight := int(_frame.get("ph", 0)) == Tuning.Phase.FIGHT
@@ -212,13 +212,16 @@ func play_event(ev: Dictionary) -> void:
 			if ev["id"] == _me or ev.get("by", 0) == _me:
 				shake(4.0 if crit else 2.0)
 		"clash":
-			_fx.burst(to3d(ev["pos"], 0.55), Color("#ffb347"), 20, 3.5, 0.45)
-			_overlay.add_effect({"kind": "ring", "pos": ev["pos"], "life": 0.35, "color": Color("#ffb347"), "size": 18.0})
+			_fx.impact(to3d(ev["pos"], 0.55), Color("#ffb347"), Vector3.ZERO, 1.3)
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.4, "color": Color("#ffb347"), "size": 26.0})
 		"cast":
 			var caster: WizardModel = _models.get(ev["id"])
 			if caster and caster.visible:
 				caster.cast_pop()
-				_fx.burst(caster.orb_position(), Look.SPELL_COLORS.get(int(ev["spell"]), Color.WHITE), 8, 1.8, 0.25)
+				var cc: Color = Look.SPELL_COLORS.get(int(ev["spell"]), Color.WHITE)
+				_fx.flash(caster.orb_position(), cc, 0.55, 0.07)   # 쏘는 순간 지팡이 끝 번쩍
+				var cd: Vector2 = ev.get("dir", Vector2.ZERO)
+				_fx.burst(caster.orb_position(), cc, 10, 3.0, 0.25, Vector3(cd.x, 0.3, cd.y) if cd != Vector2.ZERO else Vector3.UP, 40.0, 0.0)
 		"fizzle":
 			_fx.burst(to3d(ev["pos"], 0.55), Look.SPELL_COLORS.get(int(ev.get("spell", 0)), Color.WHITE), 6, 1.0, 0.3)
 		"death":
@@ -228,21 +231,31 @@ func play_event(ev: Dictionary) -> void:
 				victim.die(in_lava)
 			if in_lava:
 				_fx.lava_death(to3d(ev["pos"]), Look.player_color(_roster, ev["id"]))
+				_fx.flash(to3d(ev["pos"], 0.3), Color("#ff7a1a"), 1.8, 0.16)
+				_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.5, "color": Color("#ffb347"), "size": 34.0})
 			else:
 				_fx.burst(to3d(ev["pos"], 0.6), Color("#d8d0e8"), 20, 2.5, 0.7, Vector3.UP, 90.0, 1.0, 1.4)
 				_fx.burst(to3d(ev["pos"], 0.6), Look.player_color(_roster, ev["id"]), 14, 3.5, 0.5)
 			shake(4.0 if ev["id"] == _me else 2.0)
 		"lightning":
 			var c: Color = Look.SPELL_COLORS[Tuning.Spell.LIGHTNING]
-			_overlay.add_effect({"kind": "bolt", "from": ev["from"], "to": ev["to"], "life": 0.2, "color": c, "seed": randi()})
-			_fx.burst(to3d(ev["to"], 0.55), c, 10, 2.5, 0.3)
+			_overlay.add_effect({"kind": "bolt", "from": ev["from"], "to": ev["to"], "life": 0.26, "color": c, "seed": randi()})
+			_fx.flash(to3d(ev["from"], 0.55), c, 0.6, 0.08)
+			_fx.impact(to3d(ev["to"], 0.55), c, Vector3.ZERO, 0.8)
+			_overlay.add_effect({"kind": "shock", "pos": ev["to"], "life": 0.25, "color": c, "size": 16.0})
 		"blink":
 			var c: Color = Look.SPELL_COLORS[Tuning.Spell.BLINK]
-			_fx.burst(to3d(ev["from"], 0.5), c, 18, 1.5, 0.5, Vector3.UP, 60.0, 2.0)
-			_fx.burst(to3d(ev["to"], 0.5), c, 18, 2.5, 0.4)
-			_overlay.add_effect({"kind": "ring", "pos": ev["to"], "life": 0.3, "color": c, "size": 14.0})
+			_fx.burst(to3d(ev["from"], 0.5), c, 22, 1.8, 0.55, Vector3.UP, 60.0, 2.5)
+			_fx.light_pillar(to3d(ev["from"]), c, 1.6, 0.2)
+			_fx.light_pillar(to3d(ev["to"]), c, 2.0, 0.26)
+			_fx.flash(to3d(ev["to"], 0.5), c, 0.9, 0.1)
+			_fx.burst(to3d(ev["to"], 0.5), c, 20, 3.0, 0.4)
+			_overlay.add_effect({"kind": "shock", "pos": ev["to"], "life": 0.32, "color": c, "size": 18.0})
 		"reflect":
-			_fx.burst(to3d(ev["pos"], 0.6), Look.SPELL_COLORS[Tuning.Spell.REFLECT], 14, 3.0, 0.35)
+			var rc: Color = Look.SPELL_COLORS[Tuning.Spell.REFLECT]
+			_fx.flash(to3d(ev["pos"], 0.6), rc, 1.1, 0.1)
+			_fx.burst(to3d(ev["pos"], 0.6), rc, 18, 4.0, 0.35)
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.3, "color": rc, "size": 22.0})
 		"shrink":
 			# 줄어드는 가장자리에서 불똥이 튄다
 			var r := float(ev.get("radius", Tuning.ARENA_RADIUS)) + Tuning.SHRINK_STEP
@@ -324,10 +337,31 @@ func _make_projectile(kind: int) -> Node3D:
 	halo.sorting_offset = -1.0
 	var light := OmniLight3D.new()
 	light.light_color = c
-	light.light_energy = 1.0
-	light.omni_range = 1.6
+	light.light_energy = 1.3
+	light.omni_range = 2.2   # 바닥을 넓게 비춰서 날아가는 길이 밝아진다
 	root.add_child(light)
-	root.add_child(Fx3D.trail(c))
+	# 살아 있는 느낌: 몸통이 지글지글 커졌다 작아지고, 빛도 같이 깜빡인다 (도트라 2~3단계로 보인다)
+	var tw := root.create_tween().set_loops()
+	tw.tween_property(halo, "scale", Vector3.ONE * 1.18, 0.06)
+	tw.parallel().tween_property(light, "light_energy", 1.7, 0.06)
+	tw.tween_property(halo, "scale", Vector3.ONE * 0.9, 0.06)
+	tw.parallel().tween_property(light, "light_energy", 1.1, 0.06)
+	match kind:
+		Tuning.Spell.FIREBALL:
+			root.add_child(Fx3D.fire_trail())
+		Tuning.Spell.HOMING:
+			# 유도탄: 작은 위성 두 개가 빙글빙글 돈다 → 화염구와 한눈에 구별
+			var orbit := Node3D.new()
+			root.add_child(orbit)
+			for i in 2:
+				var sat := MeshKit.add(orbit, MeshKit.sphere(0.06, 6), Vector3(cos(PI * i), 0.0, sin(PI * i)) * 0.32, MeshKit.glow_material(c.lightened(0.5)))
+				sat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				sat.add_child(Fx3D.trail(c.lightened(0.2)))
+			var spin := orbit.create_tween().set_loops()
+			spin.tween_property(orbit, "rotation:y", TAU, 0.35).from(0.0)
+			root.add_child(Fx3D.trail(c))
+		_:
+			root.add_child(Fx3D.trail(c))
 	return root
 
 

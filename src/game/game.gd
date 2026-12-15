@@ -441,6 +441,15 @@ func _setup_test_mode() -> void:
 func _fx_demo() -> void:
 	var c := Tuning.ARENA_CENTER
 	var me := multiplayer.get_unique_id()
+	# 방장이면 실제 투사체도 쏜다 (화염구 → 유도탄 → 번개): 날아가는 모습·꼬리 확인용
+	if multiplayer.is_server() and _sim.players.has(me):
+		var p: PlayerState = _sim.players[me]
+		for spell: int in [Tuning.Spell.FIREBALL, Tuning.Spell.HOMING, Tuning.Spell.LIGHTNING]:
+			p.spells[spell] = 1
+		var aim := p.position + Vector2(160, 40)
+		_input.cast(Tuning.Spell.FIREBALL, aim)
+		get_tree().create_timer(0.3).timeout.connect(func() -> void: _input.cast(Tuning.Spell.HOMING, aim + Vector2(0, -60)))
+		get_tree().create_timer(0.6).timeout.connect(func() -> void: _input.cast(Tuning.Spell.LIGHTNING, aim + Vector2(-40, 60)))
 	_view.play_event({"type": "hit", "id": me, "by": 0, "pos": c + Vector2(-90, -40), "dir": Vector2.RIGHT, "spell": Tuning.Spell.FIREBALL})
 	_view.play_event({"type": "hit", "id": 0, "by": me, "pos": c + Vector2(-25, 15), "dir": Vector2.LEFT, "dmg": 12.0, "spell": Tuning.Spell.FIREBALL, "crit": true})
 	_view.play_event({"type": "clash", "pos": c + Vector2(0, -70)})
