@@ -104,7 +104,8 @@ func start_match() -> bool:
 
 
 ## 상점: 스킬 구매(없으면) 또는 강화(있으면). 라운드 사이 상점 단계에서만.
-func buy(id: int, spell: int) -> bool:
+## 구매·강화. branch: 1→2레벨로 올릴 때 고르는 갈래(1·2, 0이면 1). 새 스킬은 슬롯(MAX_SPELL_SLOTS)이 남아야 산다
+func buy(id: int, spell: int, branch: int = 0) -> bool:
 	var p: PlayerState = players.get(id)
 	if p == null or phase != Phase.SHOP or not Tuning.SPELLS.has(spell):
 		return false
@@ -112,10 +113,14 @@ func buy(id: int, spell: int) -> bool:
 	var price := Tuning.spell_price(spell, level)
 	if price < 0 or p.gold < price:
 		return false
+	if level == 0 and p.spells.size() >= Tuning.MAX_SPELL_SLOTS:
+		return false   # 슬롯이 꽉 참
 	p.gold -= price
 	p.spells[spell] = level + 1
+	if level == 1:
+		p.branches[spell] = clampi(branch, 1, 2) if branch > 0 else 1
 	roster_dirty = true
-	_emit("buy", {"id": id, "spell": spell, "level": level + 1})
+	_emit("buy", {"id": id, "spell": spell, "level": level + 1, "branch": p.branches.get(spell, 0)})
 	return true
 
 
@@ -302,33 +307,33 @@ func _try_cast(p: PlayerState, spell: int) -> void:
 	if not p.is_ready(spell):
 		return
 	var level: int = p.spells[spell]
+	var branch: int = p.branches.get(spell, 0)
 	var aim := p.input.cast_aim - p.position
 	var dir := aim.normalized() if aim.length() > 0.5 else Vector2.from_angle(p.facing)
 	p.facing = dir.angle()
 	p.cast_time = Tuning.CAST_ANIM_TIME
-	p.cooldowns[spell] = Tuning.spell_cooldown(spell, level)
+	p.cooldowns[spell] = Tuning.spell_cooldown(spell, level, branch)
 	_emit("cast", {"id": p.id, "spell": spell, "pos": p.position, "dir": dir})
 	match spell:
 		Tuning.Spell.FIREBALL:
-			_spawn_projectile(p, spell, level, dir)
+			_spawn_projectile(p, spell, level, dir, branch)
 		Tuning.Spell.HOMING:
-			var proj := _spawn_projectile(p, spell, level, dir)
-			proj.turn_rate = Tuning.SPELLS[spell]["turn_rate"]
+			var proj := _spawn_projectile(p, spell, level, dir, branch)
+			proj.turn_rate = Tuning.spell_stat(spell, "turn_rate", level, branch)
 			proj.homing_target = _nearest_enemy(p.id, p.input.cast_aim)
 		Tuning.Spell.LIGHTNING:
-			_cast_lightning(p, level, dir)
+			_cast_lightning(p, level, dir, branch)
 		Tuning.Spell.REFLECT:
-			p.shield_time = float(Tuning.SPELLS[spell]["duration"]) * Tuning.spell_power(level)
+			p.shield_time = Tuning.spell_stat(spell, "duration", level, branch)
 		Tuning.Spell.BLINK:
-			_blink(p, level, dir)
+			_blink(p, level, dir, branch)
 
 
 ## 번개: 즉시 판정되는 직선. 가장 먼저 닿는 한 명만 맞는다. 반사막은 번개를 막는다.
-func _cast_lightning(p: PlayerState, level: int, dir: Vector2) -> void:
-	var data: Dictionary = Tuning.SPELLS[Tuning.Spell.LIGHTNING]
-	var power := Tuning.spell_power(level)
+func _cast_lightning(p: PlayerState, level: int, dir: Vector2, branch: int = 0) -> void:
+	var s := Tuning.Spell.LIGHTNING
 	var from := p.position + dir * Tuning.PLAYER_RADIUS
-	var to := from + dir * float(data["range"])
+	var to := from + dir * Tuning.spell_stat(s, "range", level, branch)
 	var victim: PlayerState = null
 	var best := INF
 	for other: PlayerState in players.values():
@@ -343,13 +348,13 @@ func _cast_lightning(p: PlayerState, level: int, dir: Vector2) -> void:
 		if victim.shield_time > 0.0:
 			_emit("reflect", {"id": victim.id, "pos": to})
 		else:
-			_hit(victim, p.id, dir, float(data["damage"]) * power, float(data["knockback"]) * power, Tuning.Spell.LIGHTNING)
+			_hit(victim, p.id, dir, Tuning.spell_stat(s, "damage", level, branch), Tuning.spell_stat(s, "knockback", level, branch), s)
 	_emit("lightning", {"id": p.id, "from": from, "to": to, "hit": victim != null})
 
 
 ## 점멸: 조준 지점 쪽으로 순간이동 (최대 사거리까지). 넉백 관성은 그대로 남는다.
-func _blink(p: PlayerState, level: int, dir: Vector2) -> void:
-	var max_range := float(Tuning.SPELLS[Tuning.Spell.BLINK]["range"]) * Tuning.spell_power(level)
+func _blink(p: PlayerState, level: int, dir: Vector2, branch: int = 0) -> void:
+	var max_range := Tuning.spell_stat(Tuning.Spell.BLINK, "range", level, branch)
 	var aim_dist := p.position.distance_to(p.input.cast_aim)
 	var dist := minf(max_range, aim_dist) if aim_dist > 1.0 else max_range
 	var from := p.position
@@ -373,20 +378,21 @@ func _nearest_enemy(owner_id: int, point: Vector2) -> int:
 	return best_id
 
 
-func _spawn_projectile(p: PlayerState, spell: int, level: int, dir: Vector2) -> Projectile:
+func _spawn_projectile(p: PlayerState, spell: int, level: int, dir: Vector2, branch: int = 0) -> Projectile:
 	var data: Dictionary = Tuning.SPELLS[spell]
-	var power := Tuning.spell_power(level)
+	var speed := Tuning.spell_stat(spell, "speed", level, branch)
 	var proj := Projectile.new()
 	proj.id = _next_projectile_id
 	_next_projectile_id += 1
 	proj.owner = p.id
 	proj.kind = spell
-	proj.radius = data["radius"]
+	proj.radius = Tuning.spell_stat(spell, "radius", level, branch)
 	proj.position = p.position + dir * (Tuning.PLAYER_RADIUS + proj.radius + 1.0)
-	proj.velocity = dir * float(data["speed"])
-	proj.damage = float(data["damage"]) * power
-	proj.knockback = float(data["knockback"]) * power
-	proj.life = float(data["life"]) if data.has("life") else float(data["range"]) / float(data["speed"])
+	proj.velocity = dir * speed
+	proj.damage = Tuning.spell_stat(spell, "damage", level, branch)
+	proj.knockback = Tuning.spell_stat(spell, "knockback", level, branch)
+	# 사거리는 갈래와 상관없이 같게 (빠르면 일찍, 느리면 늦게 사라진다). 유도탄은 시간으로
+	proj.life = Tuning.spell_stat(spell, "life", level, branch) if data.has("life") else float(data["range"]) / speed
 	projectiles.append(proj)
 	return proj
 
@@ -511,7 +517,7 @@ func roster() -> Dictionary:
 		var p: PlayerState = players[id]
 		r[id] = {
 			"slot": p.slot, "name": p.name, "pf": p.platform,
-			"sc": p.score, "g": p.gold, "sp": p.spells.duplicate(), "lk": p.look,
+			"sc": p.score, "g": p.gold, "sp": p.spells.duplicate(), "lk": p.look, "br": p.branches.duplicate(),
 		}
 	return r
 

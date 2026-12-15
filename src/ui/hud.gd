@@ -15,7 +15,7 @@ signal remove_bot_requested
 signal bot_level_requested            ## 봇 난이도 바꾸기 (쉬움 → 보통 → 어려움 → 쉬움)
 signal rematch_requested              ## 경기 결과 화면에서 "한 판 더" (방장)
 signal invite_requested               ## 온라인 방 대기실에서 "초대 링크 복사" (방장)
-signal buy_requested(spell: int)
+signal buy_requested(spell: int, branch: int)
 signal leave_requested
 
 const FONT_SMALL := 9
@@ -201,7 +201,7 @@ func _ready() -> void:
 
 	_shop = ShopPanel.new()
 	_shop.visible = false
-	_shop.buy_requested.connect(func(spell: int) -> void: buy_requested.emit(spell))
+	_shop.buy_requested.connect(func(spell: int, branch: int) -> void: buy_requested.emit(spell, branch))
 	add_child(_shop)
 	_shop.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_shop.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -282,10 +282,10 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 
 	var mine: Dictionary = frame.get("p", {}).get(me, {})
 	var my_info: Dictionary = roster.get(me, {})
-	_spell_bar.set_state(mine, my_info.get("sp", {}))
+	_spell_bar.set_state(mine, my_info.get("sp", {}), my_info.get("br", {}))
 	_shop.visible = phase == Tuning.Phase.SHOP and not my_info.is_empty()
 	if _shop.visible:
-		_shop.refresh(my_info.get("sp", {}), my_info.get("g", 0))
+		_shop.refresh(my_info.get("sp", {}), my_info.get("g", 0), my_info.get("br", {}))
 
 	# 카운트다운 숫자
 	if phase == Tuning.Phase.COUNTDOWN:

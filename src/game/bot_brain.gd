@@ -170,7 +170,7 @@ func choose_purchase(owned: Dictionary, gold: int) -> int:
 	var wishlist: Array[int] = [Tuning.Spell.LIGHTNING, Tuning.Spell.HOMING, Tuning.Spell.REFLECT]
 	wishlist.shuffle()
 	for spell in wishlist:
-		if not owned.has(spell) and Tuning.spell_price(spell, 0) <= gold:
+		if owned.size() < Tuning.MAX_SPELL_SLOTS and not owned.has(spell) and Tuning.spell_price(spell, 0) <= gold:
 			return spell
 	var upgrades: Array = owned.keys()
 	upgrades.shuffle()

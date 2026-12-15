@@ -9,13 +9,15 @@ const HP_HEIGHT := 5.0
 var show_slots := true   ## 모바일에서는 스킬 칸 대신 터치 버튼을 쓰므로 체력바만
 var _entry := {}      ## 내 플레이어의 스냅샷 항목
 var _owned := {}      ## {Spell: 레벨}
+var _branches := {}   ## {Spell: 강화 갈래}
 
 
 static func bar_width() -> float:
 	return Look.SPELL_ORDER.size() * SLOT + (Look.SPELL_ORDER.size() - 1) * GAP
 
 
-func set_state(entry: Dictionary, owned: Dictionary) -> void:
+func set_state(entry: Dictionary, owned: Dictionary, branches: Dictionary = {}) -> void:
+	_branches = branches
 	_entry = entry
 	_owned = owned
 	queue_redraw()
@@ -46,7 +48,7 @@ func _draw() -> void:
 			Look.draw_spell_icon(self, spell, rect.get_center(), SLOT)
 			var cd: float = cds[spell] if cds.size() > spell else 0.0
 			if cd > 0.0:
-				var full := Tuning.spell_cooldown(spell, int(_owned[spell]))
+				var full := Tuning.spell_cooldown(spell, int(_owned[spell]), int(_branches.get(spell, 0)))
 				var k := clampf(cd / full, 0.0, 1.0)
 				draw_rect(Rect2(rect.position, Vector2(SLOT, SLOT * k)), Color(0, 0, 0, 0.65))
 				_text(str(ceili(cd)), rect.get_center() + Vector2(0, 4), 11, Color.WHITE)

@@ -160,7 +160,7 @@ func _process(delta: float) -> void:
 	if _touch:
 		var phase: int = frame.get("ph", 0)
 		var acting := phase == Tuning.Phase.WARMUP or phase == Tuning.Phase.FIGHT
-		_touch.set_state(frame.get("p", {}).get(me, {}), _roster.get(me, {}).get("sp", {}), acting)
+		_touch.set_state(frame.get("p", {}).get(me, {}), _roster.get(me, {}).get("sp", {}), acting, _roster.get(me, {}).get("br", {}))
 
 
 func _setup_touch() -> void:
@@ -240,11 +240,11 @@ func _on_start_requested() -> void:
 		_sim.start_match()
 
 
-func _on_buy_requested(spell: int) -> void:
+func _on_buy_requested(spell: int, branch: int = 0) -> void:
 	if multiplayer.is_server():
-		_sim.buy(multiplayer.get_unique_id(), spell)
+		_sim.buy(multiplayer.get_unique_id(), spell, branch)
 	else:
-		_request_buy.rpc_id(1, spell)
+		_request_buy.rpc_id(1, spell, branch)
 
 
 func _bots_go_shopping() -> void:
@@ -252,7 +252,7 @@ func _bots_go_shopping() -> void:
 		var p: PlayerState = _sim.players[id]
 		for i in 8:
 			var spell := _bots[id].choose_purchase(p.spells, p.gold)
-			if spell < 0 or not _sim.buy(id, spell):
+			if spell < 0 or not _sim.buy(id, spell, randi_range(1, 2)):
 				break
 
 
@@ -372,9 +372,9 @@ func _pong(sent_ms: int) -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _request_buy(spell: int) -> void:
+func _request_buy(spell: int, branch: int = 0) -> void:
 	if multiplayer.is_server():
-		_sim.buy(multiplayer.get_remote_sender_id(), spell)
+		_sim.buy(multiplayer.get_remote_sender_id(), spell, branch)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)

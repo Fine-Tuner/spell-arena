@@ -658,3 +658,46 @@ func test_aim_assist() -> void:
 	var b := me + Vector2.from_angle(deg_to_rad(-3.0)) * 200.0
 	var pick := TouchControls.assist_direction(me, Vector2.RIGHT, [a, b], max_a, 300.0)
 	t.check(absf(pick.angle_to(b - me)) < 0.001, "더 가까운 각도의 적을 고름")
+
+
+# ─────────────────────────── 슬롯 제한 · 강화 갈래 ───────────────────────────
+
+func _shop_sim() -> Sim:
+	var sim := _sim(2)
+	sim.start_match()
+	sim.phase = Tuning.Phase.SHOP
+	_player(sim, 1).gold = 999
+	return sim
+
+
+func test_spell_slot_limit() -> void:
+	var sim := _shop_sim()
+	t.check(sim.buy(1, Tuning.Spell.LIGHTNING), "3번째 스킬 구매")
+	t.check(sim.buy(1, Tuning.Spell.HOMING), "4번째 스킬 구매 (슬롯 가득)")
+	t.check(not sim.buy(1, Tuning.Spell.REFLECT), "5번째는 못 산다 (슬롯 4개)")
+	t.check(sim.buy(1, Tuning.Spell.LIGHTNING), "가진 스킬 강화는 된다")
+
+
+func test_upgrade_branches() -> void:
+	var sim := _shop_sim()
+	var p := _player(sim, 1)
+	t.check(sim.buy(1, Tuning.Spell.FIREBALL, 1), "화염구 2레벨 = 큰 화염구")
+	t.check(int(p.branches[Tuning.Spell.FIREBALL]) == 1, "갈래 기록")
+	t.check(sim.buy(1, Tuning.Spell.FIREBALL, 2), "3레벨 강화")
+	t.check(int(p.branches[Tuning.Spell.FIREBALL]) == 1, "3레벨은 갈래가 안 바뀜 (2를 보내도)")
+	t.check(sim.buy(1, Tuning.Spell.BLINK, 2), "점멸 2레벨 = 잦은 점멸")
+	# 수치: 큰 화염구는 더 크고 세고 느리다 / 잦은 점멸은 쿨다운이 짧다
+	var big_r := Tuning.spell_stat(Tuning.Spell.FIREBALL, "radius", 2, 1)
+	var base_r := Tuning.spell_stat(Tuning.Spell.FIREBALL, "radius", 2, 0)
+	t.check(is_equal_approx(big_r, base_r * 1.6), "큰 화염구 반지름 ×1.6")
+	t.check(Tuning.spell_stat(Tuning.Spell.FIREBALL, "speed", 2, 1) < Tuning.spell_stat(Tuning.Spell.FIREBALL, "speed", 2, 2), "큰 화염구가 빠른 화염구보다 느림")
+	t.check(Tuning.spell_cooldown(Tuning.Spell.BLINK, 2, 2) < Tuning.spell_cooldown(Tuning.Spell.BLINK, 2, 1), "잦은 점멸 쿨다운이 더 짧음")
+	# 실제로 쏜 투사체에도 반영된다
+	sim.phase = Tuning.Phase.FIGHT
+	var input := _input(sim, 1)
+	input.cast_spell = Tuning.Spell.FIREBALL
+	input.cast_aim = p.position + Vector2(100, 0)
+	input.cast_seq = 1
+	sim.step(DT)
+	var proj: Projectile = sim.projectiles.back()
+	t.check(is_equal_approx(proj.radius, Tuning.spell_stat(Tuning.Spell.FIREBALL, "radius", 3, 1)), "발사된 큰 화염구 반지름 반영")

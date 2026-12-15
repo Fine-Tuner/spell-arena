@@ -42,7 +42,11 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-func set_state(entry: Dictionary, owned: Dictionary, can_act: bool) -> void:
+var _branches := {}
+
+
+func set_state(entry: Dictionary, owned: Dictionary, can_act: bool, branches: Dictionary = {}) -> void:
+	_branches = branches
 	_entry = entry
 	_owned = owned
 	if enabled and not can_act:
@@ -238,7 +242,7 @@ func _draw() -> void:
 			Look.draw_spell_icon(self, spell, center, radius * 1.2)
 			var cd: float = cds[spell] if cds.size() > spell else 0.0
 			if cd > 0.0:
-				var full := Tuning.spell_cooldown(spell, int(_owned[spell]))
+				var full := Tuning.spell_cooldown(spell, int(_owned[spell]), int(_branches.get(spell, 0)))
 				draw_circle(center, radius, Color(0, 0, 0, 0.55))
 				draw_arc(center, radius - 1.5, -PI / 2.0, -PI / 2.0 + TAU * (1.0 - cd / full), 32, Color(1, 1, 1, 0.6), 3.0)
 		var ring_color: Color = Look.SPELL_COLORS.get(spell, Color.WHITE) if pressed else Color(1, 1, 1, 0.3 if owned else 0.1)

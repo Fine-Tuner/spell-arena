@@ -28,6 +28,7 @@ var death_order := -1          ## 이번 라운드에서 몇 번째로 죽었나
 var score := 0                 ## 이긴 라운드 수
 var gold := Tuning.GOLD_START
 var spells := {}               ## {Tuning.Spell: 레벨}
+var branches := {}             ## {Tuning.Spell: 강화 갈래 1·2} (2레벨 이상일 때만)
 var look := 0                  ## 모자 꾸미기 (Look.HAT_PRESETS 번호)
 var cooldowns := {}            ## {Tuning.Spell: 남은 초}
 var input := PlayerInput.new()
@@ -46,6 +47,7 @@ func _init(p_id: int, p_slot: int, p_name: String, p_platform: int) -> void:
 
 func reset_spells() -> void:
 	spells.clear()
+	branches.clear()
 	for s in Tuning.STARTING_SPELLS:
 		spells[s] = 1
 	cooldowns.clear()
@@ -53,6 +55,7 @@ func reset_spells() -> void:
 
 ## 대기실에서는 모든 스킬을 연습할 수 있다
 func give_all_spells() -> void:
+	branches.clear()
 	for s: int in Tuning.Spell.values():
 		spells[s] = 1
 	cooldowns.clear()

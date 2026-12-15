@@ -100,10 +100,54 @@ const STARTING_SPELLS: Array[int] = [Spell.FIREBALL, Spell.BLINK]
 const MAX_SPELL_LEVEL := 3
 const LEVEL_COOLDOWN_MULT := 0.85
 const LEVEL_POWER_MULT := 1.15
+## 한 경기에서 가질 수 있는 스킬 수. 화염구·점멸은 기본이라 번개·유도탄·반사막 중 2개만 고른다 → 사람마다 빌드가 다르다
+const MAX_SPELL_SLOTS := 4
+
+## 강화 갈래: 1→2레벨로 올릴 때 둘 중 하나를 고른다 (3레벨은 같은 갈래). 값은 기본 수치에 곱하는 배율
+const BRANCHES := {
+	Spell.FIREBALL: [
+		{"name": "큰 화염구", "desc": "크고 세게 밀지만 느림", "radius": 1.6, "knockback": 1.2, "speed": 0.8},
+		{"name": "빠른 화염구", "desc": "빠르고 자주, 조금 약함", "speed": 1.4, "cooldown": 0.8, "knockback": 0.9},
+	],
+	Spell.LIGHTNING: [
+		{"name": "긴 번개", "desc": "사거리 ×1.4", "range": 1.4},
+		{"name": "강한 번개", "desc": "넉백 ×1.25, 쿨다운 조금 김", "knockback": 1.25, "cooldown": 1.1},
+	],
+	Spell.HOMING: [
+		{"name": "끈질긴 유도", "desc": "더 잘 꺾이고 오래 감", "turn_rate": 1.6, "life": 1.3},
+		{"name": "빠른 유도", "desc": "훨씬 빠르지만 덜 꺾임", "speed": 1.45, "turn_rate": 0.8},
+	],
+	Spell.REFLECT: [
+		{"name": "긴 반사막", "desc": "지속 ×1.5", "duration": 1.5},
+		{"name": "빠른 반사막", "desc": "쿨다운 ×0.7", "cooldown": 0.7},
+	],
+	Spell.BLINK: [
+		{"name": "먼 점멸", "desc": "사거리 ×1.4", "range": 1.4},
+		{"name": "잦은 점멸", "desc": "쿨다운 ×0.65", "cooldown": 0.65},
+	],
+}
+## 레벨에 따라 위력 배율(×1.15/레벨)이 붙는 수치
+const POWER_STATS := ["damage", "knockback", "duration"]
 
 
-static func spell_cooldown(spell: int, level: int) -> float:
-	return float(SPELLS[spell]["cooldown"]) * pow(LEVEL_COOLDOWN_MULT, level - 1)
+## 스킬 수치 하나 = 기본값 × 레벨 배율 × 갈래 배율. branch: 0 = 갈래 없음, 1·2 = BRANCHES 순서
+static func spell_stat(spell: int, key: String, level: int, branch: int = 0) -> float:
+	var v := float(SPELLS[spell].get(key, 0.0))
+	if key == "cooldown":
+		v *= pow(LEVEL_COOLDOWN_MULT, level - 1)
+	elif key in POWER_STATS or (key == "range" and spell == Spell.BLINK):
+		v *= spell_power(level)
+	if branch > 0:
+		v *= float(BRANCHES[spell][branch - 1].get(key, 1.0))
+	return v
+
+
+static func branch_name(spell: int, branch: int) -> String:
+	return BRANCHES[spell][branch - 1]["name"] if branch > 0 else ""
+
+
+static func spell_cooldown(spell: int, level: int, branch: int = 0) -> float:
+	return spell_stat(spell, "cooldown", level, branch)
 
 
 static func spell_power(level: int) -> float:

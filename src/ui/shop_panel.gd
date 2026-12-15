@@ -3,7 +3,7 @@ extends PanelContainer
 ## 라운드 사이 상점: 스킬 구매/강화. 상태(보유 스킬, 골드)를 받아 보여주고, 버튼을 누르면 신호만 보낸다.
 ## 실제 구매 판정은 호스트의 Sim.buy()가 한다.
 
-signal buy_requested(spell: int)
+signal buy_requested(spell: int, branch: int)   ## branch: 1→2레벨 강화 때 고른 갈래(1·2), 그 외 0
 
 
 ## 스킬 아이콘 하나를 그리는 작은 칸
@@ -21,7 +21,8 @@ class SpellIcon extends Control:
 
 
 var _gold: Label
-var _rows := {}   ## {spell: {"level": Label, "button": Button}}
+var _slots: Label
+var _rows := {}   ## {spell: {"level": Label, "button": Button, "desc": Label, "branches": HBoxContainer}}
 
 
 func _ready() -> void:
@@ -42,6 +43,9 @@ func _ready() -> void:
 	var title := _make_label("상점", 11)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
+	_slots = _make_label("", 9)
+	_slots.modulate = Color(1, 1, 1, 0.75)
+	header.add_child(_slots)
 	_gold = _make_label("", 11)
 	_gold.add_theme_color_override("font_color", Color("#ffd84d"))
 	header.add_child(_gold)
@@ -62,6 +66,21 @@ func _ready() -> void:
 		var desc := _make_label(Look.SPELL_DESCRIPTIONS.get(spell, ""), 9)
 		desc.modulate = Color(1, 1, 1, 0.6)
 		text.add_child(desc)
+		# 1→2레벨 강화: 두 갈래 중 하나를 고르는 버튼 (그때만 보인다)
+		var branch_row := HBoxContainer.new()
+		branch_row.add_theme_constant_override("separation", 3)
+		branch_row.visible = false
+		text.add_child(branch_row)
+		for b in 2:
+			var bb := Button.new()
+			bb.focus_mode = Control.FOCUS_NONE
+			bb.add_theme_font_override("font", Look.FONT_SMALL)
+			bb.add_theme_font_size_override("font_size", 9)
+			bb.add_theme_color_override("font_color", Color("#ffd84d"))
+			bb.tooltip_text = Tuning.BRANCHES[spell][b]["desc"]
+			var branch := b + 1
+			bb.pressed.connect(func() -> void: buy_requested.emit(spell, branch))
+			branch_row.add_child(bb)
 
 		var level := _make_label("", 9)
 		level.custom_minimum_size.x = 34
@@ -73,26 +92,43 @@ func _ready() -> void:
 		button.custom_minimum_size = Vector2(54, 0)
 		button.add_theme_font_override("font", Look.FONT_SMALL)
 		button.add_theme_font_size_override("font_size", 9)
-		button.pressed.connect(func() -> void: buy_requested.emit(spell))
+		button.pressed.connect(func() -> void: buy_requested.emit(spell, 0))
 		row.add_child(button)
-		_rows[spell] = {"level": level, "button": button}
+		_rows[spell] = {"level": level, "button": button, "desc": desc, "branches": branch_row}
 
 
-func refresh(owned: Dictionary, gold: int) -> void:
+func refresh(owned: Dictionary, gold: int, branches: Dictionary = {}) -> void:
 	_gold.text = "%dG" % gold
+	_slots.text = "슬롯 %d/%d  " % [owned.size(), Tuning.MAX_SPELL_SLOTS]
+	var full := owned.size() >= Tuning.MAX_SPELL_SLOTS
 	for spell: int in _rows:
 		var level: int = owned.get(spell, 0)
 		var price := Tuning.spell_price(spell, level)
 		var row: Dictionary = _rows[spell]
+		var branch: int = branches.get(spell, 0)
 		(row["level"] as Label).text = "Lv %d/%d" % [level, Tuning.MAX_SPELL_LEVEL] if level > 0 else "미보유"
+		# 갈래를 골랐으면 설명 대신 갈래 이름·효과
+		(row["desc"] as Label).text = ("%s · %s" % [Tuning.branch_name(spell, branch), Tuning.BRANCHES[spell][branch - 1]["desc"]]) if branch > 0 \
+			else Look.SPELL_DESCRIPTIONS.get(spell, "")
 		var button: Button = row["button"]
+		var branch_row: HBoxContainer = row["branches"]
+		var choose := level == 1 and price >= 0   # 1→2레벨: 갈래 고르기
+		branch_row.visible = choose
+		button.visible = not choose
+		if choose:
+			for b in 2:
+				var bb: Button = branch_row.get_child(b)
+				bb.text = "%s %dG" % [Tuning.BRANCHES[spell][b]["name"], price]
+				bb.disabled = price > gold
 		if price < 0:
 			button.text = "최대"
+		elif level == 0 and full:
+			button.text = "슬롯 가득"
 		elif level == 0:
 			button.text = "구매 %dG" % price
 		else:
 			button.text = "강화 %dG" % price
-		button.disabled = price < 0 or price > gold
+		button.disabled = price < 0 or price > gold or (level == 0 and full)
 
 
 func _make_label(text: String, font_size: int) -> Label:
