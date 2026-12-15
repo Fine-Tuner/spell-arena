@@ -135,7 +135,7 @@ func refresh_rooms() -> void:
 
 func host_room(player_name: String) -> void:
 	_name = player_name
-	_send({"t": "host", "name": player_name})
+	_send({"t": "host", "name": player_name, "pf": 1 if Net.platform == Tuning.Platform.MOBILE else 0})
 
 
 func join_room(code: String, player_name: String) -> void:

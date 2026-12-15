@@ -10,7 +10,7 @@
 // 메시지 (JSON, 필드 t = 종류)
 //   클라이언트 → 서버
 //     list                       방 목록 요청
-//     host  {name, room}         방 만들기 (나는 peer id 1)
+//     host  {name, room, pf}     방 만들기 (나는 peer id 1). pf = 방장 기기 0 PC / 1 모바일
 //     join  {code, name}         방 코드로 참가
 //     quick {name}               빠른 시작: 자리 있는 방에 참가, 없으면 quick_none
 //     signal {to, data}          같은 방의 상대에게 WebRTC 연결 정보 전달
@@ -102,9 +102,10 @@ export class Lobby {
 				await this.join(ws, me, String(msg.code || "").toUpperCase(), msg.name);
 				break;
 			case "quick": {
+				// 사람 많은 방 먼저, 같으면 PC 방장 방 먼저 (폰 방장은 화면이 꺼지면 게임이 멈춰서 덜 안정적)
 				const room = this.listRooms()
 					.filter((r) => r.players < r.max)
-					.sort((a, b) => b.players - a.players)[0];
+					.sort((a, b) => b.players - a.players || (a.pf === 1) - (b.pf === 1))[0];
 				if (room) await this.join(ws, me, room.code, msg.name);
 				else send(ws, { t: "quick_none" });
 				break;
@@ -149,7 +150,8 @@ export class Lobby {
 		const code = this.newCode();
 		const name = cleanName(msg.name);
 		const roomName = cleanName(msg.room) || `${name}의 방`;
-		const next = { code, id: 1, name, host: true, room: { name: roomName, players: 1, max: MAX_PLAYERS, playing: false, nextId: 2, seen: Date.now() } };
+		const pf = clampInt(msg.pf, 0, 1);   // 방장 기기: 0 PC, 1 모바일 (방 목록에 표시, 빠른 시작은 PC 방장 우선)
+		const next = { code, id: 1, name, host: true, room: { name: roomName, players: 1, max: MAX_PLAYERS, playing: false, nextId: 2, seen: Date.now(), pf } };
 		ws.serializeAttachment(next);
 		send(ws, { t: "hosted", code, id: 1, ice: await this.iceServers() });
 	}
@@ -191,7 +193,7 @@ export class Lobby {
 			const a = att(s);
 			if (a.host && a.code && this.isStale(s, a)) continue;
 			if (a.host && a.code) {
-				rooms.push({ code: a.code, name: a.room.name, host: a.name, players: a.room.players, max: a.room.max, playing: a.room.playing });
+				rooms.push({ code: a.code, name: a.room.name, host: a.name, players: a.room.players, max: a.room.max, playing: a.room.playing, pf: a.room.pf || 0 });
 			}
 		}
 		return rooms;

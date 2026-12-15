@@ -135,6 +135,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	_check_frame_gap(delta)
 	var frame := _current_frame(delta)
 	if frame.is_empty():
 		return
@@ -614,6 +615,20 @@ func _log_summary(delta: float, frame: Dictionary) -> void:
 static func _phase_name(phase: int) -> String:
 	var names := ["warmup", "countdown", "fight", "round_end", "shop", "match_end"]
 	return names[phase] if phase >= 0 and phase < names.size() else str(phase)
+
+
+# ─────────────────────────── 방장 멈춤 감지 ───────────────────────────
+
+const FRAME_GAP_WARN := 1.5   ## 한 프레임이 이보다 오래 걸렸다 = 탭이 숨겨졌거나 화면이 꺼졌다가 돌아옴
+
+## 웹·폰은 탭을 옮기거나 화면을 끄면 게임이 통째로 멈춘다. 방장이면 그동안 모두의 게임이 멈춘 것이라
+## 돌아왔을 때 알려 주고 기록에 남긴다 (누가 튕겼을 때 원인 찾기용)
+func _check_frame_gap(delta: float) -> void:
+	if delta < FRAME_GAP_WARN:
+		return
+	NetLog.add("[game] frame gap %.1fs (tab hidden / screen off?) role=%s" % [delta, "host" if multiplayer.is_server() else "client"])
+	if multiplayer.is_server() and Net.mode() == "online":
+		_hud.announce("잠깐 멈췄어요 (%.0f초) · 방장은 화면을 켜 두세요" % delta)
 
 
 # ─────────────────────────── 경기 기록 (밸런스 조정용) ───────────────────────────

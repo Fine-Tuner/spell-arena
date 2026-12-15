@@ -138,7 +138,8 @@ func _show_rooms(rooms: Array) -> void:
 		var b := Button.new()
 		var full := int(room.get("players", 0)) >= int(room.get("max", Tuning.MAX_PLAYERS))
 		var state := "경기 중" if room.get("playing", false) else "대기 중"
-		b.text = "%s  %d/%d · %s" % [room.get("name", "?"), room.get("players", 0), room.get("max", Tuning.MAX_PLAYERS), state]
+		var host_pf := "모바일 방장" if int(room.get("pf", 0)) == 1 else "PC 방장"
+		b.text = "%s  %d/%d · %s · %s" % [room.get("name", "?"), room.get("players", 0), room.get("max", Tuning.MAX_PLAYERS), state, host_pf]
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_font_override("font", Look.FONT_SMALL)
 		b.add_theme_font_size_override("font_size", 9)
