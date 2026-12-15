@@ -37,6 +37,8 @@ const SHOP_TIME := 15.0
 const MATCH_END_TIME := 6.0
 const WIN_ROUNDS := 3             ## 먼저 이만큼 라운드를 이기면 경기 승리
 const MIN_PLAYERS_TO_START := 2
+const QUICK_FILL_WAIT := 8.0     ## 빠른 시작으로 만든 방에 이만큼(초) 아무도 안 오면 봇을 넣고 바로 시작
+const QUICK_FILL_BOTS := 1       ## 그때 넣는 봇 수
 
 # ── 골드 ──────────────────────────────────────────────
 const GOLD_START := 0

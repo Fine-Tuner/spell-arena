@@ -52,7 +52,8 @@ var _pos_log := DevArgs.has("pos-log")
 var _last_input_ms := {}          ## 방장: {참가자 id: 마지막 입력 받은 시각}
 var _joined_ms := {}              ## 방장: {참가자 id: 들어온 시각}
 var _stalled := false             ## 참가자: 지금 "방장 응답 없음" 상태인가
-var _summary_timer := 10.0      ## 매 프레임 내 위치·화면 위치를 출력 (웹 QA가 화면 픽셀과 비교)
+var _summary_timer := 10.0
+var _quick_fill_timer := -1.0     ## 빠른 시작 방: 혼자면 봇을 넣기까지 남은 시간 (-1 = 안 씀)      ## 매 프레임 내 위치·화면 위치를 출력 (웹 QA가 화면 픽셀과 비교)
 
 
 func _ready() -> void:
@@ -97,6 +98,9 @@ func _ready() -> void:
 		# 씬 로딩이 끝났다고 호스트에게 알린다. 그 전에 RPC가 오면 받을 노드가 없어서 오류가 난다.
 		_client_ready.rpc_id(1, Net.player_name, Net.platform)
 	_setup_test_mode()
+	if multiplayer.is_server() and Online.quick_hosted:
+		_quick_fill_timer = Tuning.QUICK_FILL_WAIT
+		_hud.announce("상대를 찾는 중... %d초 안에 아무도 없으면 봇과 먼저 시작해요" % roundi(Tuning.QUICK_FILL_WAIT))
 
 
 func _physics_process(delta: float) -> void:
@@ -167,6 +171,7 @@ func _setup_touch() -> void:
 
 func _host_tick(delta: float) -> void:
 	_sim.set_input(multiplayer.get_unique_id(), _input.state)
+	_tick_quick_fill(delta)
 	if _autostart and _sim.phase == Tuning.Phase.WARMUP:
 		_sim.start_match()
 	for id: int in _bots:
@@ -243,6 +248,26 @@ func _add_bot() -> void:
 	_next_bot_id -= 1
 	_sim.add_player(id, "봇%d" % -id, Tuning.Platform.BOT)
 	_bots[id] = BotBrain.new()
+
+
+## 빠른 시작: 사람을 기다리다 아무도 안 오면 봇을 넣고 바로 경기 시작 (빈 방에서 멍하니 기다리지 않게)
+## 그사이 사람이 들어오면 봇 없이 그 사람과 시작할 수 있다 (방장이 시작). 나중에 들어온 사람은 다음 라운드부터 참가
+func _tick_quick_fill(delta: float) -> void:
+	if _quick_fill_timer < 0.0 or _sim.phase != Tuning.Phase.WARMUP:
+		return
+	var humans := _sim.players.size() - _bots.size()
+	if humans >= Tuning.MIN_PLAYERS_TO_START:
+		_quick_fill_timer = -1.0   # 사람이 왔다 → 봇 채우기 취소
+		return
+	_quick_fill_timer -= delta
+	if _quick_fill_timer > 0.0:
+		return
+	_quick_fill_timer = -1.0
+	for i in Tuning.QUICK_FILL_BOTS:
+		_add_bot()
+	NetLog.add("[game] quick fill: no one came in %.0fs → %d bot(s), start" % [Tuning.QUICK_FILL_WAIT, Tuning.QUICK_FILL_BOTS])
+	_hud.announce("봇과 먼저 시작해요! 사람이 들어오면 다음 라운드부터 같이 해요")
+	_sim.start_match()
 
 
 func _remove_bot() -> void:

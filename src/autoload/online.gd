@@ -29,6 +29,8 @@ var room_code := ""
 var rooms: Array = []
 var in_room := false
 var is_host := false
+var quick_hosted := false               ## 빠른 시작으로 들어왔는데 방이 없어서 내가 만든 방 (상대가 없으면 봇으로 채운다)
+var _quick_pending := false
 
 var _ws := WebSocketPeer.new()
 var _last_state := WebSocketPeer.STATE_CLOSED
@@ -144,6 +146,7 @@ func join_room(code: String, player_name: String) -> void:
 ## 빠른 시작: 자리 있는 방에 들어가고, 없으면 방을 만든다
 func quick_play(player_name: String) -> void:
 	_name = player_name
+	_quick_pending = true
 	_send({"t": "quick", "name": player_name})
 
 
@@ -158,6 +161,7 @@ func leave_room() -> void:
 		_send({"t": "leave"})
 	in_room = false
 	is_host = false
+	quick_hosted = false
 	room_code = ""
 	_connect_timer = 0.0
 	if not _connections.is_empty():
@@ -196,10 +200,13 @@ func _handle(msg: Dictionary) -> void:
 		"hosted":
 			_log("hosted room %s (ice servers: %s)" % [msg.get("code"), _ice_summary(msg.get("ice", []))])
 			_start_room(msg, true)
+			quick_hosted = _quick_pending
+			_quick_pending = false
 			room_ready.emit()   # 방장은 바로 게임 화면으로 (대기실에서 기다린다)
 		"joined":
 			_log("joined room %s as peer %s (ice servers: %s)" % [msg.get("code"), msg.get("id"), _ice_summary(msg.get("ice", []))])
 			_start_room(msg, false)
+			_quick_pending = false
 			_connect_timer = CONNECT_TIMEOUT
 			_create_connection(1)
 		"quick_none":
