@@ -34,6 +34,8 @@ var _mobile := false
 var _start_button: Button
 var _bot_buttons: HBoxContainer
 var _bot_level_button: Button
+var _tutorial: Label                  ## 따라 하기 안내 (위쪽 가운데, 노란색). 비어 있으면 안 보임
+var tutorial_mode := false            ## 따라 하기 중: 봇·시작 버튼 숨김
 var _spell_bar: SpellBar
 var _shop: ShopPanel
 var _pause: PauseMenu
@@ -73,6 +75,10 @@ func _ready() -> void:
 	_hint.offset_right = 200
 	_hint.offset_top = -70
 	_hint.offset_bottom = -56
+
+	_tutorial = _top_label(FONT_NORMAL, HORIZONTAL_ALIGNMENT_CENTER, 22)
+	_tutorial.add_theme_color_override("font_color", Color("#ffd84d"))
+	_tutorial.add_theme_constant_override("outline_size", 4)
 
 	# 왼쪽 아래: 조작법 (대기실에서만)
 	_controls = _label(FONT_SMALL)
@@ -171,6 +177,11 @@ func _ready() -> void:
 
 
 ## 모바일: 스킬 칸 숨기고 체력바만 (스킬은 터치 버튼으로)
+func set_tutorial(text: String) -> void:
+	tutorial_mode = true
+	_tutorial.text = text
+
+
 func set_bot_level(name: String) -> void:
 	if _bot_level_button:
 		_bot_level_button.text = "봇: %s" % name
@@ -207,7 +218,9 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 	_status.text = status
 	var phase: int = frame.get("ph", Tuning.Phase.WARMUP)
 	_start_button.visible = is_host and phase == Tuning.Phase.WARMUP
-	_bot_buttons.visible = _start_button.visible
+	_bot_buttons.visible = _start_button.visible and not tutorial_mode
+	if tutorial_mode:
+		_start_button.visible = false
 	if phase == Tuning.Phase.WARMUP:
 		_controls.text = "왼쪽 조이스틱: 이동\n오른쪽 버튼: 스킬 (끌어서 조준)" if _mobile \
 			else "우클릭·WASD  이동\nQ E R F Space  스킬\nEsc  메뉴 · F11  전체화면"
@@ -278,6 +291,8 @@ func _phase_text(frame: Dictionary, roster: Dictionary, is_host: bool) -> String
 	var left := ceili(float(frame.get("pt", 0.0)))
 	match int(frame.get("ph", 0)):
 		Tuning.Phase.WARMUP:
+			if tutorial_mode:
+				return "따라 하기"
 			if roster.size() < Tuning.MIN_PLAYERS_TO_START:
 				if Net.mode() == "online" and is_host:
 					return "방 코드 %s · 친구에게 알려주거나 봇을 추가하세요%s" % [Online.room_code, _host_tip]

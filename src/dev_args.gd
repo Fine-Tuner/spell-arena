@@ -2,6 +2,7 @@ class_name DevArgs
 ## 개발·테스트용 명령줄 옵션.
 ##
 ##   --offline            혼자 연습으로 바로 시작
+##   --tutorial           (--offline과 함께) 첫 판 따라 하기로 시작 (--bot이면 AI가 끝까지 진행)
 ##   --online-host        온라인 방 만들기 (--lobby=ws://127.0.0.1:8787/ws 로 로컬 로비 사용)
 ##   --online-quick       온라인 빠른 시작
 ##   --online-join=CODE   온라인 방 코드로 참가

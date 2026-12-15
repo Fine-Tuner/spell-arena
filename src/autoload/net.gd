@@ -91,8 +91,13 @@ func join(address: String, port: int = DEFAULT_PORT) -> Error:
 
 
 ## 혼자 연습: 네트워크 없이 내가 방장(판정)인 상태로 시작 (봇과 플레이)
-func start_offline() -> void:
+## 혼자 연습. tutorial = true 면 첫 판 따라 하기로 시작
+var tutorial := false
+
+
+func start_offline(with_tutorial: bool = false) -> void:
 	leave()
+	tutorial = with_tutorial
 
 
 func leave() -> void:

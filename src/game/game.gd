@@ -100,6 +100,11 @@ func _ready() -> void:
 		# 씬 로딩이 끝났다고 호스트에게 알린다. 그 전에 RPC가 오면 받을 노드가 없어서 오류가 난다.
 		_client_ready.rpc_id(1, Net.player_name, Net.platform)
 	_setup_test_mode()
+	if multiplayer.is_server() and (Net.tutorial or DevArgs.has("tutorial")):
+		Net.tutorial = false
+		var tutorial := Tutorial.new()
+		tutorial.game = self
+		add_child(tutorial)
 	if multiplayer.is_server() and Online.quick_hosted:
 		_quick_fill_timer = Tuning.QUICK_FILL_WAIT
 		_hud.announce("상대를 찾는 중... %d초 안에 아무도 없으면 봇과 먼저 시작해요" % roundi(Tuning.QUICK_FILL_WAIT))
@@ -250,6 +255,24 @@ func _add_bot() -> void:
 	_next_bot_id -= 1
 	_sim.add_player(id, _bot_name(id), Tuning.Platform.BOT)
 	_bots[id] = BotBrain.new(0, Settings.bot_level)
+
+
+## 따라 하기용 허수아비: 생각 없이 가만히 서 있는 상대 (BotBrain 없음). id를 돌려준다
+func _add_dummy() -> int:
+	var id := _next_bot_id
+	_next_bot_id -= 1
+	_sim.add_player(id, "허수아비", Tuning.Platform.BOT)
+	return id
+
+
+## 따라 하기 완료 → 메뉴로 (메뉴에 안내 문구)
+func _leave_tutorial() -> void:
+	_leaving = false
+	Net.last_message = "따라 하기 완료! 빠른 시작으로 진짜 상대와 붙어 보세요"
+	_leaving = true
+	LanDiscovery.stop_announcing()
+	Net.leave()
+	get_tree().change_scene_to_file(MENU_SCENE)
 
 
 func _bot_name(id: int) -> String:

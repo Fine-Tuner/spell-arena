@@ -50,6 +50,7 @@ func _ready() -> void:
 	Net.connect_failed.connect(func() -> void: _on_failed("접속하지 못했어요"))
 
 	_add_log_button()
+	_add_tutorial_button()
 	_name.text = Net.player_name
 	_status.text = Net.last_message
 	Net.last_message = ""
@@ -162,6 +163,21 @@ func _animate_background(delta: float) -> void:
 		roster[i + 1] = {"slot": i}
 	var frame := {"t": 0, "ph": Tuning.Phase.WARMUP, "ar": Tuning.ARENA_RADIUS, "aw": false, "p": players, "j": {}}
 	_background.render(frame, roster, 0, delta)
+
+
+## "처음이라면: 따라 하기" (혼자 연습 버튼 위). 아직 안 해 봤으면 노란색으로 눈에 띄게
+func _add_tutorial_button() -> void:
+	var b := Button.new()
+	b.text = "처음이라면: 따라 하기" if not Settings.tutorial_done else "따라 하기 (다시)"
+	b.focus_mode = Control.FOCUS_NONE
+	if not Settings.tutorial_done:
+		b.add_theme_color_override("font_color", Color("#ffd84d"))
+	b.pressed.connect(func() -> void:
+		_save_name()
+		Net.start_offline(true)
+		_on_connected())
+	_practice_button.get_parent().add_child(b)
+	_practice_button.get_parent().move_child(b, _practice_button.get_index())
 
 
 ## "연결 기록 복사": 멀티 플레이 중 튕겼을 때 원인을 알 수 있게 연결 기록(NetLog)을 클립보드로.
