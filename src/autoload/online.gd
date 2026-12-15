@@ -150,6 +150,11 @@ func quick_play(player_name: String) -> void:
 	_send({"t": "quick", "name": player_name})
 
 
+## (방장) 경기 기록 요약을 로비로 보낸다 (이름·IP 같은 개인 정보 없음). 밸런스 조정용
+func report_stats(summary: Dictionary) -> void:
+	_send({"t": "stats", "s": summary})
+
+
 ## (방장) 로비의 방 목록에 보일 인원·진행 상태
 func update_room(players: int, playing: bool) -> void:
 	if in_room and is_host:

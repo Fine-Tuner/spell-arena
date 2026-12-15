@@ -2,6 +2,8 @@ class_name DevArgs
 ## 개발·테스트용 명령줄 옵션.
 ##
 ##   --offline            혼자 연습으로 바로 시작
+##   --print-stats        (방장) 경기가 끝나면 기록 요약을 [STATS] 로 출력
+##   --no-stats           (방장) 경기 기록을 로비로 보내지 않음 (테스트용)
 ##   --auto-rematch       (방장) 경기 결과 화면에서 "한 판 더"를 자동으로 누름 (테스트용)
 ##   --tutorial           (--offline과 함께) 첫 판 따라 하기로 시작 (--bot이면 AI가 끝까지 진행)
 ##   --online-host        온라인 방 만들기 (--lobby=ws://127.0.0.1:8787/ws 로 로컬 로비 사용)

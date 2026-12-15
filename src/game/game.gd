@@ -53,7 +53,9 @@ var _last_input_ms := {}          ## 방장: {참가자 id: 마지막 입력 받
 var _joined_ms := {}              ## 방장: {참가자 id: 들어온 시각}
 var _stalled := false             ## 참가자: 지금 "방장 응답 없음" 상태인가
 var _summary_timer := 10.0
-var _quick_fill_timer := -1.0     ## 빠른 시작 방: 혼자면 봇을 넣기까지 남은 시간 (-1 = 안 씀)      ## 매 프레임 내 위치·화면 위치를 출력 (웹 QA가 화면 픽셀과 비교)
+var _quick_fill_timer := -1.0
+var _stats := {}                  ## 방장: 이번 경기 기록 (경기가 끝나면 로비로 요약을 보낸다)
+var _quick_filled := false     ## 빠른 시작 방: 혼자면 봇을 넣기까지 남은 시간 (-1 = 안 씀)      ## 매 프레임 내 위치·화면 위치를 출력 (웹 QA가 화면 픽셀과 비교)
 
 
 func _ready() -> void:
@@ -326,6 +328,7 @@ func _tick_quick_fill(delta: float) -> void:
 	_quick_fill_timer = -1.0
 	for i in Tuning.QUICK_FILL_BOTS:
 		_add_bot()
+	_quick_filled = true
 	NetLog.add("[game] quick fill: no one came in %.0fs → %d bot(s), start" % [Tuning.QUICK_FILL_WAIT, Tuning.QUICK_FILL_BOTS])
 	_hud.announce("봇과 먼저 시작해요! 사람이 들어오면 다음 라운드부터 같이 해요")
 	_sim.start_match()
@@ -443,6 +446,8 @@ func _with_predicted_self(frame: Dictionary, delta: float) -> Dictionary:
 
 
 func _play_event(ev: Dictionary) -> void:
+	if multiplayer.is_server():
+		_record_stats(ev)
 	if ev["type"] in ["round_start", "match_end", "match_abort"]:
 		NetLog.add("[game] event %s %s" % [ev["type"], ev.get("round", "")])
 	if _log_events and ev["type"] in ["round_start", "fight", "round_end", "death", "match_end", "match_abort", "shrink", "buy"]:
@@ -609,3 +614,49 @@ func _log_summary(delta: float, frame: Dictionary) -> void:
 static func _phase_name(phase: int) -> String:
 	var names := ["warmup", "countdown", "fight", "round_end", "shop", "match_end"]
 	return names[phase] if phase >= 0 and phase < names.size() else str(phase)
+
+
+# ─────────────────────────── 경기 기록 (밸런스 조정용) ───────────────────────────
+
+## 방장만: 이벤트로 이번 경기 기록을 모으고, 경기가 끝나면 요약을 로비로 보낸다
+func _record_stats(ev: Dictionary) -> void:
+	match ev["type"]:
+		"round_start":
+			if int(ev.get("round", 0)) == 1:
+				_stats = {"start_tick": _sim.tick, "rounds": 0, "hits": {}, "crits": 0, "lava": 0, "other": 0}
+		"round_end":
+			if not _stats.is_empty():
+				_stats["rounds"] += 1
+		"hit":
+			if not _stats.is_empty() and int(_sim.phase) == Tuning.Phase.FIGHT:
+				var k := str(int(ev.get("spell", 0)))
+				_stats["hits"][k] = int(_stats["hits"].get(k, 0)) + 1
+				if ev.get("crit", false):
+					_stats["crits"] += 1
+		"death":
+			if not _stats.is_empty():
+				_stats["lava" if ev.get("lava", true) else "other"] += 1
+		"match_end":
+			if not _stats.is_empty():
+				_send_stats(int(ev.get("winner", 0)))
+
+
+func _send_stats(winner: int) -> void:
+	var players := []
+	for id: int in _sim.players:
+		var p: PlayerState = _sim.players[id]
+		players.append({"pf": p.platform, "bot": _bots.has(id), "sc": p.score, "win": id == winner,
+			"sp": p.spells.duplicate(), "br": p.branches.duplicate(), "lk": p.look})
+	var summary := {
+		"v": 1, "mode": Net.mode(), "quick_fill": _quick_filled,
+		"secs": roundi(float(_sim.tick - int(_stats["start_tick"])) / Tuning.TICK_RATE),
+		"rounds": _stats["rounds"], "hits": _stats["hits"], "crits": _stats["crits"],
+		"lava": _stats["lava"], "other": _stats["other"], "players": players,
+		"bot_level": Settings.bot_level if not _bots.is_empty() else -1,
+	}
+	NetLog.add("[game] match stats: %ds, %d rounds, players=%d" % [summary["secs"], summary["rounds"], players.size()])
+	if DevArgs.has("print-stats"):
+		print("[STATS] " + JSON.stringify(summary))
+	if not DevArgs.has("no-stats"):
+		Online.report_stats(summary)
+	_stats = {}
