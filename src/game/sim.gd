@@ -41,8 +41,9 @@ func _init() -> void:
 
 # ─────────────────────────── 플레이어 관리 ───────────────────────────
 
-func add_player(id: int, player_name: String, platform: int) -> PlayerState:
+func add_player(id: int, player_name: String, platform: int, look: int = 0) -> PlayerState:
 	var p := PlayerState.new(id, _free_slot(), player_name, platform)
+	p.look = clampi(look, 0, Look.HAT_PRESETS.size() - 1)
 	players[id] = p
 	p.respawn(_spawn_point(p.slot, Tuning.MAX_PLAYERS))
 	if phase == Phase.WARMUP:
@@ -510,7 +511,7 @@ func roster() -> Dictionary:
 		var p: PlayerState = players[id]
 		r[id] = {
 			"slot": p.slot, "name": p.name, "pf": p.platform,
-			"sc": p.score, "g": p.gold, "sp": p.spells.duplicate(),
+			"sc": p.score, "g": p.gold, "sp": p.spells.duplicate(), "lk": p.look,
 		}
 	return r
 

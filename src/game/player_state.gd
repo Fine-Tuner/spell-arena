@@ -28,6 +28,7 @@ var death_order := -1          ## 이번 라운드에서 몇 번째로 죽었나
 var score := 0                 ## 이긴 라운드 수
 var gold := Tuning.GOLD_START
 var spells := {}               ## {Tuning.Spell: 레벨}
+var look := 0                  ## 모자 꾸미기 (Look.HAT_PRESETS 번호)
 var cooldowns := {}            ## {Tuning.Spell: 남은 초}
 var input := PlayerInput.new()
 

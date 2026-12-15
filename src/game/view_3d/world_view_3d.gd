@@ -124,6 +124,13 @@ func _build_world() -> void:
 # ─────────────────────────── 좌표 변환 ───────────────────────────
 
 ## 모바일: 확대 + 내 캐릭터 따라가기. 끄면 PC처럼 아레나 전체를 고정으로 보여준다.
+## 모델을 전부 지운다 (다음 render에서 roster대로 다시 만든다). 메뉴에서 모자를 바꿨을 때 미리 보기용
+func reset_models() -> void:
+	for model: Node in _models.values():
+		model.queue_free()
+	_models.clear()
+
+
 func set_mobile_camera(on: bool) -> void:
 	_follow = on
 	_camera.size = CAMERA_SIZE_MOBILE if on else CAMERA_SIZE
@@ -230,7 +237,7 @@ func play_event(ev: Dictionary) -> void:
 			if victim:
 				victim.die(in_lava)
 			if in_lava:
-				_fx.lava_death(to3d(ev["pos"]), Look.player_color(_roster, ev["id"]))
+				_fx.lava_death(to3d(ev["pos"]), Look.player_color(_roster, ev["id"]), Look.hat_style(int(_roster.get(ev["id"], {}).get("lk", 0))))
 				_fx.flash(to3d(ev["pos"], 0.3), Color("#ff7a1a"), 1.8, 0.16)
 				_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.5, "color": Color("#ffb347"), "size": 34.0})
 			else:
@@ -284,7 +291,7 @@ func _sync_players(players: Dictionary, roster: Dictionary, delta: float) -> voi
 		var entry: Dictionary = players[id]
 		var model: WizardModel = _models.get(id)
 		if model == null:
-			model = WizardModel.new(Look.player_color(roster, id))
+			model = WizardModel.new(Look.player_color(roster, id), Look.hat_style(int(roster.get(id, {}).get("lk", 0))))
 			model.scale = Vector3.ONE * MODEL_SCALE
 			model.motion = MOTION_MOBILE if _follow else 1.0
 			_players_root.add_child(model)

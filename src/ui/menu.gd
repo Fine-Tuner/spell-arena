@@ -50,6 +50,7 @@ func _ready() -> void:
 	Net.connect_failed.connect(func() -> void: _on_failed("접속하지 못했어요"))
 
 	_add_log_button()
+	_add_hat_button()
 	_add_tutorial_button()
 	_name.text = Net.player_name
 	_status.text = Net.last_message
@@ -161,7 +162,7 @@ func _animate_background(delta: float) -> void:
 		var to_center := (c - pos).angle() + sin(_t * 0.8 + i * 1.7) * 0.5
 		var casting := fmod(_t + i * 1.3, 4.0) < 0.25
 		players[i + 1] = {"pos": pos, "f": to_center, "fl": PlayerState.FLAG_ALIVE, "hp": 100.0, "ct": 0.2 if casting else 0.0, "cd": [], "w": 0}
-		roster[i + 1] = {"slot": i}
+		roster[i + 1] = {"slot": i, "lk": Settings.hat if i == 0 else (i * 3) % Look.HAT_PRESETS.size()}
 	var frame := {"t": 0, "ph": Tuning.Phase.WARMUP, "ar": Tuning.ARENA_RADIUS, "aw": false, "p": players, "j": {}}
 	_background.render(frame, roster, 0, delta)
 
@@ -176,6 +177,19 @@ func _join_from_link() -> void:
 	JavaScriptBridge.eval("(function(){var u=new URL(location.href);u.searchParams.delete('room');history.replaceState(null,'',u.toString());})()", true)
 	_code.text = code
 	_join(code)
+
+
+## 모자 꾸미기: 누를 때마다 다음 모양. 뒤 배경의 파란 마법사가 바로 바뀐다 (내 모습 미리 보기)
+func _add_hat_button() -> void:
+	var b := Button.new()
+	b.text = "모자: %s ▶" % Look.hat_name(Settings.hat)
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(func() -> void:
+		Settings.set_hat((Settings.hat + 1) % Look.HAT_PRESETS.size())
+		b.text = "모자: %s ▶" % Look.hat_name(Settings.hat)
+		_background.reset_models())
+	_name.get_parent().add_child(b)
+	_name.get_parent().move_child(b, _name.get_index() + 1)
 
 
 ## "처음이라면: 따라 하기" (혼자 연습 버튼 위). 아직 안 해 봤으면 노란색으로 눈에 띄게

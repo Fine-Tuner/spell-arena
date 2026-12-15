@@ -7,6 +7,7 @@ const PATH := "user://settings.cfg"
 var fullscreen := false
 var volume := 0.8              ## 0~1 (전체 음량)
 var tutorial_done := false     ## 첫 판 따라 하기를 끝냈나 (메뉴 버튼 강조 여부)
+var hat := 0                   ## 모자 꾸미기 (Look.HAT_PRESETS 번호)
 var bot_level := 1             ## 연습용 봇 난이도 (BotBrain.Level: 0 쉬움, 1 보통, 2 어려움)
 
 
@@ -21,6 +22,7 @@ func _ready() -> void:
 		volume = cfg.get_value("audio", "volume", 0.8)
 		bot_level = cfg.get_value("game", "bot_level", 1)
 		tutorial_done = cfg.get_value("game", "tutorial_done", false)
+		hat = cfg.get_value("game", "hat", 0)
 	_apply()
 
 
@@ -35,6 +37,11 @@ func _unhandled_input(event: InputEvent) -> void:
 func set_fullscreen(on: bool) -> void:
 	fullscreen = on
 	_apply()
+	_save()
+
+
+func set_hat(look: int) -> void:
+	hat = look
 	_save()
 
 
@@ -67,4 +74,5 @@ func _save() -> void:
 	cfg.set_value("audio", "volume", volume)
 	cfg.set_value("game", "bot_level", bot_level)
 	cfg.set_value("game", "tutorial_done", tutorial_done)
+	cfg.set_value("game", "hat", hat)
 	cfg.save(PATH)

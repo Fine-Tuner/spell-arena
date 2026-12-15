@@ -52,6 +52,27 @@ static func font_for(size: int) -> Font:
 	return FONT_BOLD if size >= 22 else FONT
 
 
+## 모자 꾸미기: [이름, WizardModel style]. 메뉴에서 고르고 모든 플레이어에게 보인다 (roster "lk")
+const HAT_PRESETS := [
+	["기본", {}],
+	["높은 모자", {"hat_height": 1.35, "hat_bend": 0.85}],
+	["짧은 모자", {"hat_height": 0.72, "hat_bend": 0.15}],
+	["빨간 모자", {"hat_color": Color("#c0392b"), "band_color": Color("#ffe08a")}],
+	["까만 모자", {"hat_color": Color("#1e1a26"), "band_color": Color("#b07cff")}],
+	["황금 띠", {"band_color": Color("#ffcf3d"), "hat_height": 1.12, "orb_color": Color("#fff1a8")}],
+	["긴 수염", {"beard_length": 1.6, "beard_color": Color("#ffffff")}],
+	["수염 없음", {"beard": false}],
+]
+
+
+static func hat_style(look: int) -> Dictionary:
+	return HAT_PRESETS[clampi(look, 0, HAT_PRESETS.size() - 1)][1]
+
+
+static func hat_name(look: int) -> String:
+	return HAT_PRESETS[clampi(look, 0, HAT_PRESETS.size() - 1)][0]
+
+
 static func player_color(roster: Dictionary, id: int) -> Color:
 	var info: Dictionary = roster.get(id, {})
 	return PLAYER_COLORS[int(info.get("slot", 0)) % PLAYER_COLORS.size()]

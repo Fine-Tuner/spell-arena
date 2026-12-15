@@ -83,7 +83,7 @@ func _ready() -> void:
 		_sim = Sim.new()
 		if DevArgs.value("crit-chance") != "":  # 개발용: 치명타 확률 강제 (1 = 매번 터짐, 연출 확인용)
 			_sim.crit_chance = DevArgs.value("crit-chance").to_float()
-		_sim.add_player(multiplayer.get_unique_id(), Net.player_name, Net.platform)
+		_sim.add_player(multiplayer.get_unique_id(), Net.player_name, Net.platform, Settings.hat)
 		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 		for i in DevArgs.value("bots").to_int():
 			_add_bot()
@@ -100,7 +100,7 @@ func _ready() -> void:
 		multiplayer.server_disconnected.connect(_leave.bind("방장과 연결이 끊어졌어요."))
 		Online.room_closed.connect(_leave.bind("방장이 방을 닫았어요."))
 		# 씬 로딩이 끝났다고 호스트에게 알린다. 그 전에 RPC가 오면 받을 노드가 없어서 오류가 난다.
-		_client_ready.rpc_id(1, Net.player_name, Net.platform)
+		_client_ready.rpc_id(1, Net.player_name, Net.platform, Settings.hat)
 	_setup_test_mode()
 	if multiplayer.is_server() and (Net.tutorial or DevArgs.has("tutorial")):
 		Net.tutorial = false
@@ -262,7 +262,7 @@ func _add_bot() -> void:
 		return
 	var id := _next_bot_id
 	_next_bot_id -= 1
-	_sim.add_player(id, _bot_name(id), Tuning.Platform.BOT)
+	_sim.add_player(id, _bot_name(id), Tuning.Platform.BOT, randi() % Look.HAT_PRESETS.size())
 	_bots[id] = BotBrain.new(0, Settings.bot_level)
 
 
@@ -345,7 +345,7 @@ func _remove_bot() -> void:
 #   unreliable_ordered : 유실돼도 됨, 순서 뒤집힌 옛 패킷은 버림 (매 틱 보내는 입력·스냅샷)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _client_ready(player_name: String, platform: int) -> void:
+func _client_ready(player_name: String, platform: int, look: int = 0) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if not multiplayer.is_server() or _sim.players.has(id):
 		return
@@ -356,7 +356,7 @@ func _client_ready(player_name: String, platform: int) -> void:
 	_joined_ms[id] = Time.get_ticks_msec()
 	NetLog.add("[game] player %d (%s) joined, players=%d" % [id, player_name, _sim.players.size() + 1])
 	var safe_platform := Tuning.Platform.MOBILE if platform == Tuning.Platform.MOBILE else Tuning.Platform.PC
-	_sim.add_player(id, Net.clean_name(player_name, id), safe_platform)
+	_sim.add_player(id, Net.clean_name(player_name, id), safe_platform, look)
 
 
 ## 왕복 시간 재기: 클라이언트 → 방장 → 클라이언트 (연결 방식과 상관없이 동작)

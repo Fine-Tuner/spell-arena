@@ -104,10 +104,10 @@ static func trail(color: Color) -> CPUParticles3D:
 
 
 ## 용암에 빠졌을 때: 튀어 오르는 불똥 + 연기 + 떠다니다 가라앉는 모자
-func lava_death(pos: Vector3, color: Color) -> void:
+func lava_death(pos: Vector3, color: Color, style: Dictionary = {}) -> void:
 	burst(pos + Vector3(0, 0.2, 0), Color("#ffb347"), 28, 5.0, 0.7, Vector3.UP, 40.0, -12.0, 1.3)
 	burst(pos + Vector3(0, 0.4, 0), Color("#3a3040"), 12, 1.2, 1.2, Vector3.UP, 30.0, 1.5, 1.6)
-	var hat := WizardModel.make_hat(color)
+	var hat := WizardModel.make_hat(color, style)
 	hat.scale = Vector3.ONE * WorldView3D.MODEL_SCALE
 	hat.position = Vector3(pos.x, Arena3D.LAVA_LEVEL + 0.05, pos.z)
 	hat.rotation_degrees = Vector3(18, randf() * 360.0, 0)
