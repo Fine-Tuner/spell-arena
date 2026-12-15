@@ -290,15 +290,23 @@ func _check_round_end() -> void:
 	round_winner = survivors[0].id if survivors.size() == 1 else 0
 	if round_winner != 0:
 		players[round_winner].score += 1
-	# 골드: 참가 보상 + 나보다 먼저 죽은 사람 수만큼 보너스
+	# 골드: 참가 보상 + 나보다 먼저 죽은 사람 수만큼 보너스 + 1등보다 뒤진 점수만큼 따라잡기 보너스
+	var top := 0
+	for p: PlayerState in players.values():
+		top = maxi(top, p.score)
+	var comeback := {}
 	for p: PlayerState in players.values():
 		var outlived := p.death_order if not p.alive else _deaths
 		p.gold += Tuning.GOLD_ROUND + Tuning.GOLD_PER_PLACE * maxi(outlived, 0)
+		var behind := top - p.score
+		if behind > 0:
+			p.gold += Tuning.GOLD_COMEBACK * behind
+			comeback[p.id] = Tuning.GOLD_COMEBACK * behind
 		if p.score >= Tuning.WIN_ROUNDS:
 			match_winner = p.id
 	roster_dirty = true
 	_set_phase(Phase.ROUND_END, Tuning.ROUND_END_TIME)
-	_emit("round_end", {"winner": round_winner})
+	_emit("round_end", {"winner": round_winner, "cb": comeback})
 
 
 # ─────────────────────────── 스킬 ───────────────────────────

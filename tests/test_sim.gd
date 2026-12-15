@@ -425,7 +425,9 @@ func test_full_round_and_match_flow() -> void:
 	t.check(sim.phase == Tuning.Phase.MATCH_END and sim.match_winner == 1, "%d승이면 경기 종료" % Tuning.WIN_ROUNDS)
 	var gold_round1 := Tuning.GOLD_ROUND + Tuning.GOLD_PER_PLACE + Tuning.GOLD_KILL
 	t.check(_player(sim, 1).gold == gold_round1 * Tuning.WIN_ROUNDS, "승자 골드 (%d)" % _player(sim, 1).gold)
-	t.check(_player(sim, 2).gold == Tuning.GOLD_ROUND * Tuning.WIN_ROUNDS, "패자 골드 (%d)" % _player(sim, 2).gold)
+	# 패자: 참가 보상 + 따라잡기 보너스 (1점, 2점, 3점 뒤진 채로 라운드가 끝남 → ×(1+2+3))
+	var comeback := Tuning.GOLD_COMEBACK * (Tuning.WIN_ROUNDS * (Tuning.WIN_ROUNDS + 1) / 2)
+	t.check(_player(sim, 2).gold == Tuning.GOLD_ROUND * Tuning.WIN_ROUNDS + comeback, "패자 골드 (%d)" % _player(sim, 2).gold)
 	_run(sim, Tuning.MATCH_END_TIME + 0.1)
 	t.check(sim.phase == Tuning.Phase.WARMUP, "경기가 끝나면 대기실로")
 
@@ -701,3 +703,23 @@ func test_upgrade_branches() -> void:
 	sim.step(DT)
 	var proj: Projectile = sim.projectiles.back()
 	t.check(is_equal_approx(proj.radius, Tuning.spell_stat(Tuning.Spell.FIREBALL, "radius", 3, 1)), "발사된 큰 화염구 반지름 반영")
+
+
+# ─────────────────────────── 따라잡기 골드 ───────────────────────────
+
+func test_comeback_gold() -> void:
+	var sim := _sim(2)
+	sim.start_match()
+	sim.phase = Tuning.Phase.FIGHT
+	_player(sim, 1).score = 2      # 1번이 2점 앞서 있다
+	_player(sim, 1).gold = 0
+	_player(sim, 2).gold = 0
+	_player(sim, 2).alive = false   # 2번이 이번 라운드에서 짐 (1번 3점 → 경기 끝나지 않게 WIN_ROUNDS 확인)
+	_player(sim, 2).death_order = 0
+	sim._deaths = 1
+	sim._check_round_end()
+	var g1 := _player(sim, 1).gold
+	var g2 := _player(sim, 2).gold
+	# 1번: 참가 10 + 생존 순위 3 = 13 / 2번: 참가 10 + 따라잡기 (3-0)×4 = 22
+	t.check(g1 == Tuning.GOLD_ROUND + Tuning.GOLD_PER_PLACE, "앞선 사람은 따라잡기 보너스 없음 (%dG)" % g1)
+	t.check(g2 == Tuning.GOLD_ROUND + Tuning.GOLD_COMEBACK * 3, "3점 뒤진 사람은 +%dG (%dG)" % [Tuning.GOLD_COMEBACK * 3, g2])

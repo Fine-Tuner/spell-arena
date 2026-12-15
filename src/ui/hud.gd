@@ -312,6 +312,9 @@ func on_event(ev: Dictionary, roster: Dictionary, me: int) -> void:
 		"round_end":
 			var w: int = ev.get("winner", 0)
 			announce("%s 승리" % _name(roster, w) if w != 0 else "무승부")
+			var bonus: int = int((ev.get("cb", {}) as Dictionary).get(me, 0))
+			if bonus > 0:
+				_push_feed("따라잡기 보너스 +%dG" % bonus)
 		"match_end":
 			announce("★ %s 우승 ★" % _name(roster, ev.get("winner", 0)))
 		"match_abort":
@@ -321,12 +324,16 @@ func on_event(ev: Dictionary, roster: Dictionary, me: int) -> void:
 		"death":
 			var victim := _name(roster, ev["id"])
 			var by: int = ev.get("by", 0)
+			var lava: bool = ev.get("lava", true)
+			var how := "용암으로 밀었어요" if lava else "쓰러뜨렸어요"
 			if by != 0 and by != ev["id"]:
-				_push_feed("%s → %s" % [_name(roster, by), victim])
+				_push_feed("%s가 %s를 %s" % [_name(roster, by), victim, how])
 			else:
 				_push_feed("%s 용암에 빠짐" % victim)
 			if ev["id"] == me:
-				announce("탈락!")
+				announce("탈락! %s가 밀었어요" % _name(roster, by) if by != 0 and by != me else "탈락!")
+			elif by == me:
+				announce("처치! +%dG" % Tuning.GOLD_KILL)
 
 
 func announce(text: String) -> void:

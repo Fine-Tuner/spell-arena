@@ -47,6 +47,7 @@ const GOLD_START := 0
 const GOLD_ROUND := 10            ## 라운드 참가 보상
 const GOLD_KILL := 6              ## 처치 (마지막으로 맞힌 사람)
 const GOLD_PER_PLACE := 3         ## 생존 순위 보너스: 나보다 먼저 죽은 사람 1명당
+const GOLD_COMEBACK := 4          ## 따라잡기 보너스: 1등 점수보다 1점 뒤질 때마다 (앞선 사람만 계속 강해지지 않게)
 
 # ── 플레이어 ──────────────────────────────────────────
 const PLAYER_MAX_HP := 100.0
