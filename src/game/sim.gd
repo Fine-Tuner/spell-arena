@@ -29,6 +29,18 @@ var roster_dirty := true       ## 명단(이름·점수·골드 등)이 바뀌�
 var rng := RandomNumberGenerator.new()
 var crit_chance := Tuning.CRIT_CHANCE   ## 테스트·개발용으로 바꿀 수 있다 (0 = 절대 안 터짐, 1 = 항상)
 
+# ── 맵·보급·운석 (M10) ──
+var arena_kind: int = Tuning.Arena.NORMAL
+var terrain := Terrain.make(Tuning.Arena.NORMAL)
+var forced_arena := -1         ## 개발용(--arena=): 항상 이 맵 (대기실 포함)
+var events_enabled := true     ## 보급·운석 (테스트에서 끌 수 있다)
+var fight_time := 0.0          ## 이번 전투가 시작되고 지난 시간
+var pickups: Array[Dictionary] = []   ## [{id, pos, kind, fall(떨어지기까지), life}]
+var meteors: Array[Dictionary] = []   ## [{id, pos, t(떨어지기까지)}]
+var _supply_timer := Tuning.SUPPLY_FIRST
+var _meteor_timer := 0.0
+var _next_event_id := 1
+
 var _events: Array[Dictionary] = []
 var _input_queues := {}        ## {id: Array[PlayerInput]} 참가자 입력 대기열 (queue_input)
 var _next_projectile_id := 1
@@ -43,6 +55,7 @@ func _init() -> void:
 
 func add_player(id: int, player_name: String, platform: int, look: int = 0) -> PlayerState:
 	var p := PlayerState.new(id, _free_slot(), player_name, platform)
+	p.terrain = terrain
 	p.look = clampi(look, 0, Look.HAT_PRESETS.size() - 1)
 	players[id] = p
 	p.respawn(_spawn_point(p.slot, Tuning.MAX_PLAYERS))
@@ -160,6 +173,7 @@ func step(dt: float) -> void:
 	_separate_players()
 	_update_projectiles(dt)
 	_update_arena(dt)
+	_update_events(dt)
 	_update_lava(dt)
 	_check_deaths()
 	_check_round_end()
@@ -194,16 +208,18 @@ func _begin_round() -> void:
 	round_number += 1
 	round_winner = 0
 	_deaths = 0
+	_choose_arena()
 	_reset_arena()
 	var list := _players_by_slot()
 	for i in list.size():
 		list[i].respawn(_spawn_point(i, list.size()))
 	_set_phase(Phase.COUNTDOWN, Tuning.COUNTDOWN_TIME)
-	_emit("round_start", {"round": round_number})
+	_emit("round_start", {"round": round_number, "arena": arena_kind})
 
 
 func _return_to_warmup() -> void:
 	_set_phase(Phase.WARMUP, 0.0)
+	_set_arena(forced_arena if forced_arena >= 0 else Tuning.Arena.NORMAL)
 	_reset_arena()
 	for p: PlayerState in players.values():
 		p.respawn(_spawn_point(p.slot, Tuning.MAX_PLAYERS))
@@ -216,6 +232,31 @@ func _reset_arena() -> void:
 	arena_target = Tuning.ARENA_RADIUS
 	shrink_timer = Tuning.SHRINK_INTERVAL
 	projectiles.clear()
+	pickups.clear()
+	meteors.clear()
+	fight_time = 0.0
+	_supply_timer = Tuning.SUPPLY_FIRST
+	_meteor_timer = 0.0
+
+
+## 라운드 맵 고르기: 1라운드는 기본, 그다음은 바로 전과 다른 맵을 무작위로
+func _choose_arena() -> void:
+	if forced_arena >= 0:
+		_set_arena(forced_arena)
+		return
+	if round_number <= 1:
+		_set_arena(Tuning.Arena.NORMAL)
+		return
+	var choices: Array = Tuning.Arena.values().filter(func(k: int) -> bool: return k != arena_kind)
+	_set_arena(choices[rng.randi() % choices.size()])
+
+
+func _set_arena(kind: int) -> void:
+	arena_kind = kind
+	var pools := Terrain.random_pools(rng, Tuning.SLIME_POOLS) if kind == Tuning.Arena.SLIME else []
+	terrain = Terrain.make(kind, pools)
+	for p: PlayerState in players.values():
+		p.terrain = terrain
 
 
 ## 플레이어끼리 겹치지 않게 살짝 밀어낸다
@@ -257,7 +298,10 @@ func _update_lava(dt: float) -> void:
 			continue
 		p.in_lava = p.position.distance_to(Tuning.ARENA_CENTER) > arena_radius
 		if p.in_lava and damage_enabled():
-			p.hp = maxf(0.0, p.hp - Tuning.LAVA_DPS * dt)
+			if arena_kind == Tuning.Arena.ABYSS:
+				p.hp = 0.0   # 낭떠러지: 떨어지면 바로 탈락
+			else:
+				p.hp = maxf(0.0, p.hp - Tuning.LAVA_DPS * dt)
 
 
 func _check_deaths() -> void:
@@ -275,7 +319,7 @@ func _kill(p: PlayerState) -> void:
 	if killer != 0 and killer != p.id and players.has(killer):
 		players[killer].gold += Tuning.GOLD_KILL
 		roster_dirty = true
-	_emit("death", {"id": p.id, "by": killer, "pos": p.position, "lava": p.in_lava})
+	_emit("death", {"id": p.id, "by": killer, "pos": p.position, "lava": p.in_lava, "fall": p.in_lava and arena_kind == Tuning.Arena.ABYSS})
 
 
 func _check_round_end() -> void:
@@ -461,6 +505,100 @@ func _steer(proj: Projectile, dt: float) -> void:
 	proj.velocity = proj.velocity.rotated(clampf(diff, -max_turn, max_turn))
 
 
+# ─────────────────────────── 보급 · 운석 ───────────────────────────
+
+func _update_events(dt: float) -> void:
+	if phase != Phase.FIGHT:
+		return
+	fight_time += dt
+	if not events_enabled:
+		return
+	# 보급: 그림자(예고) → 떨어짐 → 줍기 / 아레나 밖·시간 지나면 사라짐
+	_supply_timer -= dt
+	if _supply_timer <= 0.0:
+		_supply_timer = Tuning.SUPPLY_INTERVAL
+		_drop_supply()
+	for pk in pickups:
+		if pk["fall"] > 0.0:
+			pk["fall"] -= dt
+			if pk["fall"] <= 0.0:
+				_emit("supply_land", {"pos": pk["pos"], "kind": pk["kind"]})
+			continue
+		pk["life"] -= dt
+		var pos: Vector2 = pk["pos"]
+		if pk["life"] <= 0.0 or pos.distance_to(Tuning.ARENA_CENTER) > arena_radius:
+			pk["dead"] = true
+			continue
+		for p: PlayerState in players.values():
+			if p.alive and p.position.distance_to(pos) < Tuning.SUPPLY_PICK_RADIUS + Tuning.PLAYER_RADIUS:
+				_give_buff(p, pk["kind"])
+				pk["dead"] = true
+				break
+	pickups = pickups.filter(func(pk: Dictionary) -> bool: return not pk.get("dead", false))
+	# 운석비: 전투가 길어지면 붉은 예고 원 → 폭발 (바깥으로 밀쳐 낸다)
+	if fight_time >= Tuning.METEOR_START:
+		_meteor_timer -= dt
+		if _meteor_timer <= 0.0:
+			_meteor_timer = Tuning.METEOR_INTERVAL
+			for i in Tuning.METEOR_COUNT:
+				_spawn_meteor()
+	for m in meteors:
+		m["t"] -= dt
+		if m["t"] <= 0.0:
+			_meteor_impact(m["pos"])
+			m["dead"] = true
+	meteors = meteors.filter(func(m: Dictionary) -> bool: return not m.get("dead", false))
+
+
+func _drop_supply() -> void:
+	var a := rng.randf() * TAU
+	var pos := Tuning.ARENA_CENTER + Vector2.from_angle(a) * rng.randf_range(0.0, 0.7) * arena_radius
+	var kind: int = [Tuning.Buff.GIANT, Tuning.Buff.HASTE, Tuning.Buff.SHIELD][rng.randi() % 3]
+	pickups.append({"id": _next_event_id, "pos": pos, "kind": kind, "fall": Tuning.SUPPLY_FALL, "life": Tuning.SUPPLY_LIFE})
+	_next_event_id += 1
+	_emit("supply", {"pos": pos, "kind": kind})
+
+
+func _give_buff(p: PlayerState, kind: int) -> void:
+	if kind == Tuning.Buff.SHIELD:
+		p.shield_time = maxf(p.shield_time, Tuning.SHIELD_TIME)
+	p.buff = kind
+	p.buff_time = Tuning.SHIELD_TIME if kind == Tuning.Buff.SHIELD else Tuning.BUFF_TIME
+	_emit("pickup", {"id": p.id, "kind": kind, "pos": p.position})
+
+
+## 운석은 절반은 살아 있는 플레이어 근처, 절반은 아레나 아무 데나 (피할 시간은 METEOR_WARN)
+func _spawn_meteor() -> void:
+	var pos: Vector2
+	var alive: Array = players.values().filter(func(p: PlayerState) -> bool: return p.alive)
+	if not alive.is_empty() and rng.randf() < 0.5:
+		var target: PlayerState = alive[rng.randi() % alive.size()]
+		pos = target.position + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, 24.0)
+	else:
+		pos = Tuning.ARENA_CENTER + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, 0.9) * arena_radius
+	meteors.append({"id": _next_event_id, "pos": pos, "t": Tuning.METEOR_WARN})
+	_next_event_id += 1
+
+
+func _meteor_impact(pos: Vector2) -> void:
+	_emit("meteor", {"pos": pos})
+	for p: PlayerState in players.values():
+		if not p.alive:
+			continue
+		var d := p.position - pos
+		var dist := d.length()
+		if dist > Tuning.METEOR_RADIUS + Tuning.PLAYER_RADIUS:
+			continue
+		var dir := d / dist if dist > 0.5 else Vector2.from_angle(rng.randf() * TAU)
+		var strength := Tuning.METEOR_KNOCK * (1.0 - 0.5 * clampf(dist / Tuning.METEOR_RADIUS, 0.0, 1.0))
+		if p.shield_time > 0.0:
+			continue   # 반사막·보호막은 운석도 막는다
+		p.knock(dir, strength)
+		if damage_enabled():
+			p.hp = maxf(0.0, p.hp - Tuning.METEOR_DAMAGE)
+		# 운석은 처치 크레딧(last_hitter)을 바꾸지 않는다: 마지막으로 민 사람이 그대로 가져간다
+
+
 ## 반사막: 투사체를 튕겨내고 주인을 바꾼다 (유도탄은 원래 쏜 사람을 쫓아간다)
 func _reflect(proj: Projectile, by: PlayerState) -> void:
 	var away := (proj.position - by.position).normalized()
@@ -477,6 +615,9 @@ func _reflect(proj: Projectile, by: PlayerState) -> void:
 ## 피격: 넉백 + (전투 중이면) 데미지 + 처치 크레딧 기록.
 ## 치명타는 맞는 순간 굴린다 (반사된 투사체도 여기서 굴린다). 대기실에서도 터진다 (넉백만, 연습용)
 func _hit(victim: PlayerState, attacker_id: int, dir: Vector2, damage: float, knockback: float, spell: int) -> void:
+	var attacker: PlayerState = players.get(attacker_id)
+	if attacker and attacker.buff == Tuning.Buff.GIANT:   # 초인: 더 세게 민다
+		knockback *= Tuning.GIANT_DEAL
 	var crit := _roll_crit()
 	if crit:
 		damage *= Tuning.CRIT_DAMAGE_MULT
@@ -507,14 +648,23 @@ func snapshot() -> Dictionary:
 			"pos": p.position, "f": p.facing, "fl": p.flags(), "w": p.warp,
 			"hp": p.hp, "cd": p.cooldown_list(), "ct": p.cast_time,
 			"is": p.input.seq, "kv": p.knock_velocity,   # 클라이언트 예측 보정용
+			"wv": p.walk_velocity, "sk": p.stuck_time, "sd": p.stick_cooldown, "sl": p.in_slime,   # 빙판·끈적이 예측용
+			"bf": p.buff, "bt": p.buff_time,
 		}
 	var js := {}
 	for proj in projectiles:
 		js[proj.id] = {"pos": proj.position, "k": proj.kind, "o": proj.owner, "a": proj.velocity.angle()}
+	var pk := {}
+	for p in pickups:
+		pk[p["id"]] = {"pos": p["pos"], "k": p["kind"], "f": p["fall"]}
+	var mt := {}
+	for m in meteors:
+		mt[m["id"]] = {"pos": m["pos"], "t": m["t"]}
 	return {
 		"t": tick, "ph": phase, "pt": phase_time, "rd": round_number,
 		"ar": arena_radius, "aw": arena_warning(), "st": shrink_timer,
 		"rw": round_winner, "mw": match_winner, "p": ps, "j": js,
+		"ak": arena_kind, "pl": terrain["pools"], "pk": pk, "mt": mt,
 	}
 
 

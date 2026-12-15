@@ -38,7 +38,8 @@ var _bot_buttons: HBoxContainer
 var _bot_level_button: Button
 var _tutorial: Label                  ## 따라 하기 안내 (위쪽 가운데, 노란색). 비어 있으면 안 보임
 var tutorial_mode := false            ## 따라 하기 중: 봇·시작 버튼 숨김
-var rematch_pending := false          ## 방장이 "한 판 더"를 눌렀다 (결과 화면이 끝나면 바로 시작)
+var rematch_pending := false
+var _meteor_warned := false          ## 방장이 "한 판 더"를 눌렀다 (결과 화면이 끝나면 바로 시작)
 var _rematch_button: Button
 var _invite_button: Button
 var _invite_text := ""                ## 화면에 보여 줄 초대 링크 (복사가 안 되는 브라우저도 있어서)
@@ -299,6 +300,12 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 
 	var dead := not mine.is_empty() and (int(mine.get("fl", 0)) & PlayerState.FLAG_ALIVE) == 0
 	_hint.text = "관전 중 · 다음 라운드를 기다려요" if dead and phase == Tuning.Phase.FIGHT else ""
+	# 카운트다운 동안: 이번 맵 설명 / 전투 중: 내 강화 남은 시간
+	var arena := int(frame.get("ak", 0))
+	if phase == Tuning.Phase.COUNTDOWN and arena != Tuning.Arena.NORMAL:
+		_hint.text = Tuning.ARENA_INTRO[arena]
+	elif not dead and int(mine.get("bf", 0)) != Tuning.Buff.NONE:
+		_hint.text = "%s! %d초" % [Tuning.BUFF_NAMES[int(mine["bf"])], ceili(float(mine.get("bt", 0.0)))]
 	if phase == Tuning.Phase.MATCH_END and not is_host:
 		_hint.text = "방장이 '한 판 더'를 누르면 바로 다음 경기가 시작돼요"
 	elif _invite_button.visible and _invite_text != "":
@@ -321,6 +328,22 @@ func on_event(ev: Dictionary, roster: Dictionary, me: int) -> void:
 			announce("상대가 나가서 대기실로")
 		"shrink":
 			_push_feed("아레나가 줄어들어요!")
+		"supply":
+			_push_feed("보급 상자가 떨어져요! (%s)" % Tuning.BUFF_NAMES[int(ev["kind"])])
+		"pickup":
+			if ev["id"] == me:
+				announce("%s! " % Tuning.BUFF_NAMES[int(ev["kind"])] + ["", "크게, 세게!", "빠르게!", "3초 반사막!"][int(ev["kind"])])
+			else:
+				_push_feed("%s가 %s 획득!" % [_name(roster, ev["id"]), Tuning.BUFF_NAMES[int(ev["kind"])]])
+		"meteor":
+			if not _meteor_warned:
+				_meteor_warned = true
+				_push_feed("운석비가 쏟아져요! 붉은 원을 피하세요")
+		"round_start":
+			_meteor_warned = false
+			var ak := int(ev.get("arena", 0))
+			if ak != Tuning.Arena.NORMAL:
+				_push_feed("이번 판: %s" % Tuning.ARENA_NAMES[ak])
 		"death":
 			var victim := _name(roster, ev["id"])
 			var by: int = ev.get("by", 0)
@@ -360,9 +383,9 @@ func _phase_text(frame: Dictionary, roster: Dictionary, is_host: bool) -> String
 				return "대기실 · 봇을 추가해서 연습하세요 (스킬 연습 가능)"
 			return "대기실 · Enter로 경기 시작" if is_host else "대기실 · 방장이 시작하길 기다리는 중"
 		Tuning.Phase.COUNTDOWN:
-			return "라운드 %d" % round_no
+			return "라운드 %d · %s" % [round_no, Tuning.ARENA_NAMES[int(frame.get("ak", 0))]]
 		Tuning.Phase.FIGHT:
-			return "라운드 %d · 아레나 축소까지 %d초" % [round_no, ceili(float(frame.get("st", 0.0)))]
+			return "라운드 %d · %s · 아레나 축소까지 %d초" % [round_no, Tuning.ARENA_NAMES[int(frame.get("ak", 0))], ceili(float(frame.get("st", 0.0)))]
 		Tuning.Phase.ROUND_END:
 			return "라운드 %d 종료" % round_no
 		Tuning.Phase.SHOP:

@@ -49,6 +49,7 @@ func _draw() -> void:
 		var p: Dictionary = players[id]
 		if (int(p["fl"]) & PlayerState.FLAG_ALIVE) != 0:
 			_draw_tag(id, p)
+	_draw_warnings()
 
 
 ## 머리 위: [아이콘] 이름 + 체력바
@@ -191,3 +192,19 @@ func _ground_ring(world_pos: Vector2, radius: float, color: Color, width: float)
 	draw_set_transform(center, 0.0, Vector2(1.0, view.ground_squash()))
 	draw_arc(Vector2.ZERO, px, 0.0, TAU, 24, color, width)
 	draw_set_transform(Vector2.ZERO)
+
+
+## 땅에 그리는 예고: 떨어질 보급 상자 자리(색 원이 좁혀 들어옴), 운석 자리(붉은 원 + 채워지는 안쪽, 깜빡임)
+func _draw_warnings() -> void:
+	for pk: Dictionary in _frame.get("pk", {}).values():
+		var f := float(pk.get("f", 0.0))
+		var c: Color = Look.BUFF_COLORS[int(pk["k"])]
+		if f > 0.0:
+			var k := f / Tuning.SUPPLY_FALL
+			_ground_ring(pk["pos"], lerpf(6.0, 18.0, k), Color(c, 0.9), 1.0)
+			_ground_ring(pk["pos"], 6.0, Color(0, 0, 0, 0.5), 2.0)
+	for m: Dictionary in _frame.get("mt", {}).values():
+		var k := 1.0 - clampf(float(m["t"]) / Tuning.METEOR_WARN, 0.0, 1.0)   # 0 → 1 (떨어지기 직전)
+		var blink := 1.0 if fmod(Time.get_ticks_msec() / 1000.0, 0.16) < 0.08 or k < 0.6 else 0.5
+		_ground_ring(m["pos"], Tuning.METEOR_RADIUS, Color(1.0, 0.25, 0.15, 0.9 * blink), 2.0)
+		_ground_ring(m["pos"], Tuning.METEOR_RADIUS * k, Color(1.0, 0.45, 0.2, 0.6), 1.0)

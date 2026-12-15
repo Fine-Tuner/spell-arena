@@ -83,6 +83,10 @@ func _ready() -> void:
 
 	if multiplayer.is_server():
 		_sim = Sim.new()
+		var forced := ["normal", "ice", "abyss", "slime"].find(DevArgs.value("arena"))
+		if forced >= 0:   # 개발용: 맵 고정 (대기실 포함)
+			_sim.forced_arena = forced
+			_sim._set_arena(forced)
 		if DevArgs.value("crit-chance") != "":  # 개발용: 치명타 확률 강제 (1 = 매번 터짐, 연출 확인용)
 			_sim.crit_chance = DevArgs.value("crit-chance").to_float()
 		_sim.add_player(multiplayer.get_unique_id(), Net.player_name, Net.platform, Settings.hat)
@@ -184,6 +188,9 @@ func _setup_touch() -> void:
 func _host_tick(delta: float) -> void:
 	_sim.set_input(multiplayer.get_unique_id(), _input.state)
 	_tick_quick_fill(delta)
+	if DevArgs.has("events-soon") and _sim.phase == Tuning.Phase.FIGHT and _sim.fight_time < 0.05:
+		_sim._supply_timer = 0.3                       # 개발용: 보급·운석을 바로 보기
+		_sim.fight_time = Tuning.METEOR_START - 2.0
 	if DevArgs.has("auto-rematch") and _sim.phase == Tuning.Phase.MATCH_END:
 		_hud.rematch_pending = true   # 테스트: 결과 화면에서 "한 판 더"를 누른 것처럼
 	# 한 판 더: 결과 화면이 끝나 대기실로 돌아오면 바로 시작
@@ -394,6 +401,7 @@ func _receive_snapshot(snap: Dictionary) -> void:
 	_buffer.push(snap)
 	_latest_phase = snap.get("ph", Tuning.Phase.WARMUP)
 	if _predictor:
+		_predictor.set_terrain(Terrain.make(int(snap.get("ak", 0)), snap.get("pl", [])))
 		var mine: Dictionary = snap.get("p", {}).get(multiplayer.get_unique_id(), {})
 		if not mine.is_empty():
 			_predictor.reconcile(mine)

@@ -91,12 +91,44 @@ func _choose_move(frame: Dictionary, my_id: int, pos: Vector2, enemy_id: int, dt
 		var gap := to_enemy.length() - PREFERRED_DISTANCE
 		move += to_enemy.normalized() * clampf(gap / 60.0, -1.0, 1.0) * 0.6
 
-	# 가장자리에 가까울수록 강하게 중심 쪽으로
+	# 가장자리에 가까울수록 강하게 중심 쪽으로 (낭떠러지는 떨어지면 끝이라 더 일찍·세게)
 	var arena_r: float = frame.get("ar", Tuning.ARENA_RADIUS)
 	var to_center := Tuning.ARENA_CENTER - pos
 	var edge := to_center.length() / maxf(arena_r, 1.0)
-	if edge > 0.5:
-		move += to_center.normalized() * (edge - 0.5) * 4.0
+	var abyss := int(frame.get("ak", 0)) == Tuning.Arena.ABYSS
+	var edge_start := 0.4 if abyss else 0.5
+	if edge > edge_start:
+		move += to_center.normalized() * (edge - edge_start) * (6.0 if abyss else 4.0)
+
+	# 끈적이 웅덩이는 피해 다닌다
+	for pool: Vector3 in frame.get("pl", []):
+		var away := pos - Vector2(pool.x, pool.y)
+		var gap := away.length() - pool.z
+		if gap < 14.0 and away.length() > 0.1:
+			move += away.normalized() * clampf((14.0 - gap) / 14.0, 0.0, 1.0) * 1.5
+
+	# 떨어진 보급 상자가 가까우면 주우러 간다
+	var best_pk := Vector2.INF
+	for pk: Dictionary in frame.get("pk", {}).values():
+		if float(pk.get("f", 0.0)) > 0.3:
+			continue
+		var pk_pos: Vector2 = pk["pos"]
+		if pos.distance_to(pk_pos) < 150.0 and (best_pk == Vector2.INF or pos.distance_to(pk_pos) < pos.distance_to(best_pk)):
+			best_pk = pk_pos
+	if best_pk != Vector2.INF:
+		move += (best_pk - pos).normalized() * 1.3
+
+	# 운석 예고 원 안이면 빠져나간다 (알아챌지는 피할 확률로 한 번 굴림)
+	for m_id: int in frame.get("mt", {}):
+		var m: Dictionary = frame["mt"][m_id]
+		var out := pos - (m["pos"] as Vector2)
+		if out.length() > Tuning.METEOR_RADIUS + 12.0:
+			continue
+		var key := -1000 - m_id
+		if not _dodge_rolls.has(key):
+			_dodge_rolls[key] = _rng.randf() < dodge_chance
+		if _dodge_rolls[key]:
+			move += (out.normalized() if out.length() > 0.5 else Vector2.from_angle(_rng.randf() * TAU)) * 2.5
 
 	# 날아오는 투사체 피하기: 진행 방향의 수직으로 비켜선다
 	for proj_id: int in frame.get("j", {}):

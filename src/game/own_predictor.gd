@@ -42,6 +42,22 @@ func tick(input: PlayerInput, can_act: bool) -> void:
 	_ghost.step_movement(_dt, can_act)
 
 
+## 이번 라운드 지형 (빙판·끈적이 위에서도 호스트와 똑같이 움직이게). 스냅샷의 ak·pl로 만든다
+func set_terrain(terrain: Dictionary) -> void:
+	_ghost.terrain = terrain
+
+
+## 호스트가 알려 준 "움직임에 영향을 주는 상태"를 그대로 옮긴다 (빙판 속도, 끈적이, 강화)
+func _copy_motion_state(entry: Dictionary) -> void:
+	_ghost.knock_velocity = entry.get("kv", Vector2.ZERO)
+	_ghost.walk_velocity = entry.get("wv", Vector2.ZERO)
+	_ghost.stuck_time = entry.get("sk", 0.0)
+	_ghost.stick_cooldown = entry.get("sd", 0.0)
+	_ghost.in_slime = entry.get("sl", false)
+	_ghost.buff = entry.get("bf", Tuning.Buff.NONE)
+	_ghost.buff_time = entry.get("bt", 0.0)
+
+
 ## 호스트 스냅샷(가장 최신, 보간 전)의 내 항목으로 보정
 func reconcile(entry: Dictionary) -> void:
 	var alive := (int(entry.get("fl", 0)) & PlayerState.FLAG_ALIVE) != 0
@@ -68,7 +84,7 @@ func reconcile(entry: Dictionary) -> void:
 
 	var before := _ghost.position
 	_ghost.position = server_pos
-	_ghost.knock_velocity = entry.get("kv", Vector2.ZERO)
+	_copy_motion_state(entry)
 	for h in _history:   # 아직 호스트가 반영 안 한 입력들을 다시 적용
 		_ghost.input = h["input"]
 		_ghost.step_movement(_dt, h["can_act"])
@@ -98,7 +114,7 @@ func facing() -> float:
 func _reset_to(entry: Dictionary) -> void:
 	_ghost.position = entry["pos"]
 	_prev_position = _ghost.position
-	_ghost.knock_velocity = entry.get("kv", Vector2.ZERO)
+	_copy_motion_state(entry)
 	_ghost.facing = entry.get("f", 0.0)
 	_ghost.input = _latest_input
 	_ghost.cancel_orders()   # 호스트도 리스폰·순간이동 때 진행 중이던 명령을 취소한다

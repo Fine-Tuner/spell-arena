@@ -11,6 +11,7 @@ var t  ## 테스트 러너 (check 함수 제공)
 func _sim(count: int) -> Sim:
 	var sim := Sim.new()
 	sim.crit_chance = 0.0  # 치명타는 운이라 기본 테스트에서는 끈다 (치명타 테스트에서만 켠다)
+	sim.events_enabled = false  # 보급·운석도 기본 테스트에서는 끈다 (해당 테스트에서만 켠다)
 	for i in count:
 		sim.add_player(i + 1, "P%d" % (i + 1), Tuning.Platform.PC)
 	return sim
@@ -723,3 +724,204 @@ func test_comeback_gold() -> void:
 	# 1번: 참가 10 + 생존 순위 3 = 13 / 2번: 참가 10 + 따라잡기 (3-0)×4 = 22
 	t.check(g1 == Tuning.GOLD_ROUND + Tuning.GOLD_PER_PLACE, "앞선 사람은 따라잡기 보너스 없음 (%dG)" % g1)
 	t.check(g2 == Tuning.GOLD_ROUND + Tuning.GOLD_COMEBACK * 3, "3점 뒤진 사람은 +%dG (%dG)" % [Tuning.GOLD_COMEBACK * 3, g2])
+
+
+# ─────────────────────────── 맵 변형 · 보급 · 운석 (M10) ───────────────────────────
+
+func _arena_sim(kind: int) -> Sim:
+	var sim := _sim(2)
+	sim.forced_arena = kind
+	sim.start_match()
+	sim.phase = Tuning.Phase.FIGHT
+	_player(sim, 1).position = Tuning.ARENA_CENTER
+	_player(sim, 2).position = Tuning.ARENA_CENTER + Vector2(0, 90)
+	return sim
+
+
+## 오른쪽으로 0.1초 걸었을 때 걷는 속도
+func _speed_after(sim: Sim, seconds: float) -> float:
+	var input := _input(sim, 1)
+	input.move_dir = Vector2.RIGHT
+	_run(sim, seconds)
+	return _player(sim, 1).walk_velocity.length()
+
+
+func test_ice_slides() -> void:
+	var normal := _arena_sim(Tuning.Arena.NORMAL)
+	var ice := _arena_sim(Tuning.Arena.ICE)
+	t.check(ice.arena_kind == Tuning.Arena.ICE and Terrain.is_ice(_player(ice, 1).terrain), "빙판 라운드")
+	t.check(is_equal_approx(_speed_after(normal, 0.1), Tuning.PLAYER_SPEED), "기본: 바로 최고 속도")
+	t.check(_speed_after(ice, 0.1) < Tuning.PLAYER_SPEED * 0.5, "빙판: 출발이 느리다 (미끄러짐)")
+	# 손을 떼도 한동안 미끄러진다
+	_run(ice, 1.0)
+	_input(ice, 1).move_dir = Vector2.ZERO
+	var before := _player(ice, 1).position
+	_run(ice, 0.2)
+	t.check(_player(ice, 1).position.distance_to(before) > 5.0, "빙판: 손을 떼도 미끄러져 간다")
+	# 같은 넉백에 더 멀리 밀린다
+	var a := _arena_sim(Tuning.Arena.NORMAL)
+	var b := _arena_sim(Tuning.Arena.ICE)
+	for sim: Sim in [a, b]:
+		_player(sim, 1).knock(Vector2.RIGHT, 185.0)
+		_run(sim, 2.0)
+	var d_normal := _player(a, 1).position.x - Tuning.ARENA_CENTER.x
+	var d_ice := _player(b, 1).position.x - Tuning.ARENA_CENTER.x
+	t.check(d_ice > d_normal * 1.8, "빙판: 넉백 거리 %.0f → %.0f" % [d_normal, d_ice])
+
+
+func test_abyss_instant_fall() -> void:
+	var sim := _arena_sim(Tuning.Arena.ABYSS)
+	var p := _player(sim, 1)
+	p.position = Tuning.ARENA_CENTER + Vector2(Tuning.ARENA_RADIUS + 3.0, 0)
+	sim.take_events()
+	sim.step(DT)
+	t.check(not p.alive, "낭떠러지: 발판 밖으로 나가면 바로 탈락")
+	var falls := sim.take_events().filter(func(e: Dictionary) -> bool: return e["type"] == "death" and e.get("fall", false))
+	t.check(falls.size() == 1, "탈락 이벤트에 fall 표시 (떨어지는 연출용)")
+	# 용암 맵은 바로 죽지 않는다
+	var lava := _arena_sim(Tuning.Arena.NORMAL)
+	_player(lava, 1).position = Tuning.ARENA_CENTER + Vector2(Tuning.ARENA_RADIUS + 3.0, 0)
+	lava.step(DT)
+	t.check(_player(lava, 1).alive, "용암 맵은 잠깐 버틸 수 있다")
+
+
+func test_slime_sticks_and_slows() -> void:
+	var sim := _arena_sim(Tuning.Arena.SLIME)
+	var pools: Array = sim.terrain["pools"]
+	t.check(pools.size() == Tuning.SLIME_POOLS, "끈적이 웅덩이 %d개" % pools.size())
+	var pool: Vector3 = pools[0]
+	var p := _player(sim, 1)
+	var center := Vector2(pool.x, pool.y)
+	p.position = center - Vector2(pool.z + 2.0, 0)   # 웅덩이 바로 왼쪽
+	var input := _input(sim, 1)
+	input.move_dir = Vector2.RIGHT
+	_run(sim, 0.1)   # 들어간다
+	t.check(p.in_slime and p.stuck_time > 0.0, "들어서는 순간 붙음")
+	var stuck_at := p.position
+	_run(sim, Tuning.SLIME_STICK * 0.6)
+	t.check(p.position.distance_to(stuck_at) < 1.0, "붙어 있는 동안 못 걷는다")
+	_run(sim, Tuning.SLIME_STICK)
+	t.check(is_equal_approx(p.walk_velocity.length(), Tuning.PLAYER_SPEED * Tuning.SLIME_SLOW), "웅덩이 안에서는 느리다")
+	# 웅덩이 안에서는 덜 밀린다
+	var out := _arena_sim(Tuning.Arena.NORMAL)
+	var q := _player(out, 1)
+	p.position = center
+	p.knock_velocity = Vector2.ZERO
+	input.move_dir = Vector2.ZERO
+	var from_in := p.position
+	p.knock(Vector2.UP, 150.0)
+	q.knock(Vector2.UP, 150.0)
+	var from_out := q.position
+	_run(sim, 1.0)
+	_run(out, 1.0)
+	t.check(p.position.distance_to(from_in) < q.position.distance_to(from_out) * 0.6, "웅덩이 안에서는 넉백이 빨리 멎는다")
+
+
+func test_arena_rotates_each_round() -> void:
+	var sim := _sim(2)
+	sim.rng.seed = 3
+	sim.start_match()
+	var kinds := [sim.arena_kind]
+	for i in 6:
+		sim._begin_round()
+		kinds.append(sim.arena_kind)
+	t.check(kinds[0] == Tuning.Arena.NORMAL, "1라운드는 기본 맵")
+	var repeats := 0
+	for i in range(1, kinds.size()):
+		if kinds[i] == kinds[i - 1]:
+			repeats += 1
+	t.check(repeats == 0, "같은 맵이 연달아 안 나옴 %s" % str(kinds))
+	t.check(kinds.size() > 3 and Array(kinds).filter(func(k: int) -> bool: return k != Tuning.Arena.NORMAL).size() >= 3, "여러 맵이 나온다")
+
+
+func test_supply_drop_and_buffs() -> void:
+	var sim := _arena_sim(Tuning.Arena.NORMAL)
+	sim.events_enabled = true
+	_run(sim, Tuning.SUPPLY_FIRST + 0.05)
+	t.check(sim.pickups.size() == 1 and sim.pickups[0]["fall"] > 0.0, "보급 예고 (그림자)")
+	var pk: Dictionary = sim.pickups[0]
+	_player(sim, 1).position = pk["pos"]
+	_run(sim, 0.5)
+	t.check(sim.pickups.size() == 1, "떨어지기 전에는 못 줍는다")
+	_run(sim, Tuning.SUPPLY_FALL)
+	t.check(sim.pickups.is_empty() and _player(sim, 1).buff == int(pk["kind"]), "떨어진 상자를 주우면 강화 (%s)" % Tuning.BUFF_NAMES[int(pk["kind"])])
+	# 초인: 더 세게 밀고 덜 밀린다
+	var a := _arena_sim(Tuning.Arena.NORMAL)
+	_player(a, 1).buff = Tuning.Buff.GIANT
+	_player(a, 1).buff_time = 5.0
+	a._hit(_player(a, 2), 1, Vector2.RIGHT, 0.0, 100.0, Tuning.Spell.FIREBALL)
+	t.check(is_equal_approx(_player(a, 2).knock_velocity.x, 100.0 * Tuning.GIANT_DEAL), "초인이 때리면 넉백 ×%.1f" % Tuning.GIANT_DEAL)
+	_player(a, 1).knock(Vector2.RIGHT, 100.0)
+	t.check(is_equal_approx(_player(a, 1).knock_velocity.x, 100.0 * Tuning.GIANT_TAKE), "초인은 넉백을 덜 받음")
+	# 신속: 빠르게 걷는다
+	var h := _arena_sim(Tuning.Arena.NORMAL)
+	_player(h, 1).buff = Tuning.Buff.HASTE
+	_player(h, 1).buff_time = 5.0
+	t.check(is_equal_approx(_speed_after(h, 0.1), Tuning.PLAYER_SPEED * Tuning.HASTE_SPEED), "신속: 걷기 ×%.2f" % Tuning.HASTE_SPEED)
+	# 시간이 지나면 풀린다
+	_run(h, Tuning.BUFF_TIME)
+	t.check(_player(h, 1).buff == Tuning.Buff.NONE, "강화는 시간이 지나면 끝")
+
+
+func test_meteor_shower() -> void:
+	var sim := _arena_sim(Tuning.Arena.NORMAL)
+	sim.events_enabled = true
+	sim.fight_time = Tuning.METEOR_START - 0.05
+	_player(sim, 1).hp = 100.0
+	_run(sim, 0.1)
+	t.check(sim.meteors.size() == Tuning.METEOR_COUNT, "운석 예고 %d개" % sim.meteors.size())
+	# 내 바로 옆에 운석을 하나 떨어뜨려 본다
+	sim.meteors.clear()
+	var p := _player(sim, 1)
+	sim.meteors.append({"id": 999, "pos": p.position + Vector2(-8, 0), "t": 0.05})
+	sim._meteor_timer = 99.0
+	sim.take_events()
+	_run(sim, 0.1)
+	t.check(p.knock_velocity.x > 100.0, "운석 폭발이 바깥으로 밀쳐 냄 (%.0f)" % p.knock_velocity.x)
+	t.check(sim.take_events().any(func(e: Dictionary) -> bool: return e["type"] == "meteor"), "meteor 이벤트")
+	# 반사막이 있으면 막는다
+	var q := _player(sim, 2)
+	q.shield_time = 2.0
+	q.knock_velocity = Vector2.ZERO
+	sim.meteors.append({"id": 1000, "pos": q.position + Vector2(-8, 0), "t": 0.05})
+	_run(sim, 0.1)
+	t.check(q.knock_velocity == Vector2.ZERO, "반사막·보호막은 운석을 막는다")
+
+
+func test_prediction_on_ice() -> void:
+	# 빙판에서도 참가자 예측이 호스트와 같다 (걷는 속도가 서서히 바뀌는 상태까지 맞춰야 함)
+	var sim := _sim(2)
+	sim.forced_arena = Tuning.Arena.ICE
+	sim._set_arena(Tuning.Arena.ICE)
+	sim.players[1].position = Tuning.ARENA_CENTER
+	sim.players[2].position = Tuning.ARENA_CENTER + Vector2(0, 100)
+	var pred := OwnPredictor.new()
+	pred.set_terrain(sim.terrain)
+	pred.reconcile(sim.snapshot()["p"][1])
+	var local := PlayerInput.new()
+	var to_server: Array = []
+	var to_client: Array = []
+	var predicted := {}
+	var server_at := {}
+	for tick in 240:
+		local.seq += 1
+		local.move_dir = Vector2.RIGHT if tick < 80 else (Vector2.DOWN if tick < 160 else Vector2.ZERO)
+		pred.tick(local, true)
+		predicted[local.seq] = pred.render_position(0.0)
+		to_server.append([tick + 4, local.copy()])
+		var newest := -1
+		while not to_server.is_empty() and to_server[0][0] <= tick:
+			var inp: PlayerInput = to_server.pop_front()[1]
+			sim.queue_input(1, inp)
+			newest = inp.seq
+		sim.step(DT)
+		if newest >= 0:
+			server_at[newest] = sim.players[1].position
+		to_client.append([tick + 4, sim.snapshot()["p"][1].duplicate()])
+		while not to_client.is_empty() and to_client[0][0] <= tick:
+			pred.reconcile(to_client.pop_front()[1])
+	var worst := 0.0
+	for seq: int in server_at:
+		if predicted.has(seq):
+			worst = maxf(worst, (predicted[seq] as Vector2).distance_to(server_at[seq]))
+	t.check(worst < 1.0, "빙판 예측 = 호스트 (최대 오차 %.2f)" % worst)

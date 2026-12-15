@@ -96,6 +96,7 @@ var allow_dash := true
 
 const DEATH_TIME := 0.6
 var _dying_in_lava := true
+var _dying_fall := false        ## 낭떠러지에서 떨어짐: 아래로 쭉 빠지며 빙글
 
 var _body: Node3D
 var _hips: Node3D
@@ -280,7 +281,13 @@ func update_state(entry: Dictionary, delta: float) -> void:
 	if dying > 0.0:
 		dying = maxf(0.0, dying - delta)
 		var k := 1.0 - dying / DEATH_TIME
-		if _dying_in_lava:
+		if _dying_fall:
+			_body.position.y = -k * k * 7.0
+			_body.rotation.z = k * 2.2
+			_body.rotation.x = k * 0.8
+			_arms[0].rotation.x = lerpf(_arms[0].rotation.x, -2.9, 1.0 - exp(-dt * 12.0))
+			_arms[1].rotation.x = lerpf(_arms[1].rotation.x, -2.9, 1.0 - exp(-dt * 12.0))
+		elif _dying_in_lava:
 			_body.position.y = -k * 1.3
 			_body.rotation.z = k * 0.5
 			_arms[0].rotation.x = lerpf(_arms[0].rotation.x, -2.6, 1.0 - exp(-dt * 10.0))  # 팔을 허우적
@@ -567,9 +574,10 @@ func hit(dir: Vector3) -> void:
 	_hit_roll.y -= local.x * 7.0
 
 
-func die(in_lava: bool) -> void:
+func die(in_lava: bool, fall: bool = false) -> void:
 	dying = DEATH_TIME
 	_dying_in_lava = in_lava
+	_dying_fall = fall
 	_flash = 0.8
 
 

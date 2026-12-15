@@ -32,6 +32,14 @@ var branches := {}             ## {Tuning.Spell: 강화 갈래 1·2} (2레벨 �
 var look := 0                  ## 모자 꾸미기 (Look.HAT_PRESETS 번호)
 var cooldowns := {}            ## {Tuning.Spell: 남은 초}
 var input := PlayerInput.new()
+# ── 맵·강화 (M10) ──
+var terrain := {}              ## 이번 라운드 지형 (Terrain.make). 이동 규칙이 참고한다
+var walk_velocity := Vector2.ZERO   ## 실제 걷는 속도 (빙판에서는 서서히 바뀐다)
+var in_slime := false          ## 지금 끈적이 웅덩이 안
+var stuck_time := 0.0          ## 끈적이에 붙어서 못 걷는 남은 시간
+var stick_cooldown := 0.0      ## 다시 붙기까지
+var buff := Tuning.Buff.NONE   ## 보급 강화
+var buff_time := 0.0
 
 var _done_target_seq := 0      ## 이미 도착했거나 취소된 우클릭 명령 번호
 var _done_cast_seq := 0        ## 이미 처리한 스킬 요청 번호
@@ -69,6 +77,12 @@ func respawn(at: Vector2) -> void:
 	in_lava = false
 	shield_time = 0.0
 	cast_time = 0.0
+	walk_velocity = Vector2.ZERO
+	in_slime = false
+	stuck_time = 0.0
+	stick_cooldown = 0.0
+	buff = Tuning.Buff.NONE
+	buff_time = 0.0
 	last_hitter = 0
 	death_order = -1
 	cooldowns.clear()
@@ -106,21 +120,54 @@ func tick_timers(dt: float) -> void:
 		cooldowns[s] = maxf(0.0, cooldowns[s] - dt)
 	shield_time = maxf(0.0, shield_time - dt)
 	cast_time = maxf(0.0, cast_time - dt)
+	if buff != Tuning.Buff.NONE:
+		buff_time -= dt
+		if buff_time <= 0.0:
+			buff = Tuning.Buff.NONE
+			buff_time = 0.0
+	if buff == Tuning.Buff.HASTE:   # 신속: 쿨다운이 더 빨리 찬다
+		for s: int in cooldowns.keys():
+			cooldowns[s] = maxf(0.0, cooldowns[s] - dt * (Tuning.HASTE_COOLDOWN - 1.0))
 
 
 ## 넉백을 받는다. 체력이 낮을수록 더 멀리 날아간다.
 func knock(dir: Vector2, strength: float) -> void:
 	var bonus := 1.0 + Tuning.LOW_HP_KNOCK_BONUS * (1.0 - hp / Tuning.PLAYER_MAX_HP)
+	if buff == Tuning.Buff.GIANT:
+		bonus *= Tuning.GIANT_TAKE
 	knock_velocity += dir * strength * bonus
 
 
 func step_movement(dt: float, can_walk: bool) -> void:
-	var walk := _walk_velocity(dt) if can_walk else Vector2.ZERO
+	# 끈적이: 들어서는 순간 잠깐 붙고, 안에서는 느리고 넉백이 빨리 멎는다
+	var slime := Terrain.in_slime(terrain, position)
+	if slime and not in_slime and stick_cooldown <= 0.0 and can_walk:
+		stuck_time = Tuning.SLIME_STICK
+		stick_cooldown = Tuning.SLIME_STICK_COOLDOWN
+	in_slime = slime
+	stuck_time = maxf(0.0, stuck_time - dt)
+	stick_cooldown = maxf(0.0, stick_cooldown - dt)
+	var speed_mult := 1.0
+	if buff == Tuning.Buff.HASTE:
+		speed_mult *= Tuning.HASTE_SPEED
+	if slime:
+		speed_mult *= Tuning.SLIME_SLOW
+	var target := _walk_velocity(dt) * speed_mult if can_walk and stuck_time <= 0.0 else Vector2.ZERO
+	# 빙판: 걷는 속도가 서서히 바뀐다 (미끄러짐). 그 외엔 바로
+	if Terrain.is_ice(terrain):
+		walk_velocity = walk_velocity.move_toward(target, Tuning.ICE_ACCEL * dt)
+	else:
+		walk_velocity = target
 	# 강하게 밀려나는 중에는 걷기로 버티기 어렵다
 	var control := clampf(1.0 - knock_velocity.length() / Tuning.KNOCK_CONTROL_SPEED, Tuning.KNOCK_MIN_CONTROL, 1.0)
-	walk *= control
+	var walk := walk_velocity * control
 	position += (walk + knock_velocity) * dt
-	knock_velocity *= exp(-Tuning.KNOCK_DAMPING * dt)
+	var damping := Tuning.KNOCK_DAMPING
+	if Terrain.is_ice(terrain):
+		damping = Tuning.ICE_KNOCK_DAMPING
+	elif slime:
+		damping = Tuning.SLIME_KNOCK_DAMPING
+	knock_velocity *= exp(-damping * dt)
 	if knock_velocity.length() < Tuning.KNOCK_STOP_SPEED:
 		knock_velocity = Vector2.ZERO
 	var r := Tuning.PLAYER_RADIUS

@@ -3,6 +3,45 @@ class_name Tuning
 
 enum Spell { FIREBALL, LIGHTNING, HOMING, REFLECT, BLINK }
 enum Phase { WARMUP, COUNTDOWN, FIGHT, ROUND_END, SHOP, MATCH_END }
+## 라운드마다 바뀌는 맵 (1라운드는 기본, 그다음부터 연달아 같은 맵이 안 나오게 무작위)
+enum Arena { NORMAL, ICE, ABYSS, SLIME }
+## 보급 상자 강화
+enum Buff { NONE, GIANT, HASTE, SHIELD }
+
+# ── 맵 변형 ──────────────────────────────────────────
+const ARENA_NAMES := ["용암 발판", "빙판", "낭떠러지", "끈적이 늪"]
+const ARENA_INTRO := ["", "빙판! 미끄러워요 · 맞으면 멀리 밀려요", "낭떠러지! 떨어지면 바로 탈락", "끈적이 늪! 초록 웅덩이에선 느려지고 잠깐 붙어요"]
+const ICE_ACCEL := 240.0          ## 빙판: 걷는 속도가 이 가속도(단위/초²)로만 바뀐다 → 출발·멈춤·방향 전환이 미끄러짐
+const ICE_KNOCK_DAMPING := 1.0    ## 빙판: 넉백이 덜 줄어든다 (보통 2.2) → 같은 공격에 두 배 넘게 밀림
+const SLIME_POOLS := 3            ## 끈적이 웅덩이 수
+const SLIME_RADIUS := Vector2(22.0, 30.0)   ## 웅덩이 반지름 범위
+const SLIME_SLOW := 0.45          ## 웅덩이 안 걷기 속도 배율
+const SLIME_KNOCK_DAMPING := 7.0  ## 웅덩이 안: 넉백이 빨리 멎는다 (끈적해서 덜 밀림 = 안전지대이자 함정)
+const SLIME_STICK := 0.45         ## 웅덩이에 들어서는 순간 이만큼(초) 붙어서 못 걷는다
+const SLIME_STICK_COOLDOWN := 1.6 ## 붙은 뒤 이만큼은 다시 안 붙는다 (계속 붙어 있지 않게)
+
+# ── 보급 상자 ────────────────────────────────────────
+const SUPPLY_FIRST := 9.0         ## 전투 시작 후 첫 보급까지 (초)
+const SUPPLY_INTERVAL := 13.0     ## 그다음부터 간격
+const SUPPLY_FALL := 1.6          ## 그림자(예고) 뒤 떨어지기까지
+const SUPPLY_LIFE := 12.0         ## 떨어진 상자가 남아 있는 시간
+const SUPPLY_PICK_RADIUS := 12.0  ## 이만큼 가까이 가면 줍는다
+const BUFF_TIME := 6.0            ## 강화 지속 (반사막은 SHIELD_TIME)
+const GIANT_DEAL := 1.5           ## 초인: 내 공격 넉백 배율
+const GIANT_TAKE := 0.5           ## 초인: 내가 받는 넉백 배율
+const HASTE_SPEED := 1.45         ## 신속: 걷기 속도 배율
+const HASTE_COOLDOWN := 1.8       ## 신속: 쿨다운이 이 배로 빨리 찬다
+const SHIELD_TIME := 3.0          ## 보호막: 반사막 지속 (초)
+const BUFF_NAMES := ["", "초인", "신속", "보호막"]
+
+# ── 운석비 ───────────────────────────────────────────
+const METEOR_START := 28.0        ## 전투 시작 후 이만큼 지나면 운석이 떨어지기 시작 (늘어지는 판을 끝낸다)
+const METEOR_INTERVAL := 2.4
+const METEOR_COUNT := 2           ## 한 번에 떨어지는 수
+const METEOR_WARN := 1.3          ## 붉은 예고 원 → 떨어지기까지
+const METEOR_RADIUS := 30.0       ## 폭발 범위
+const METEOR_KNOCK := 250.0       ## 가운데일수록 세게 바깥으로
+const METEOR_DAMAGE := 6.0
 enum Platform { PC, MOBILE, BOT }
 
 # ── 네트워크 ──────────────────────────────────────────

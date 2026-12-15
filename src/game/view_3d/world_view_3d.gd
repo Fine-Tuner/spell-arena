@@ -35,6 +35,12 @@ var _roster := {}
 var _me := 0
 var _models := {}          ## {id: WizardModel}
 var _projectile_nodes := {}   ## {id: Node3D}
+var _pickup_nodes := {}       ## {id: Node3D} 보급 상자
+var _meteor_nodes := {}       ## {id: Node3D} 떨어지는 운석
+var _arena_kind := -1
+var _arena_pools_key := ""
+var _env: Environment
+var _bubble_timer := 0.0
 var _frame := {}
 var _shake := 0.0
 var show_tags := true      ## 이름·체력바 표시 (메뉴 배경에서는 끈다)
@@ -80,6 +86,7 @@ func _ready() -> void:
 
 func _build_world() -> void:
 	var env := Environment.new()
+	_env = env
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("#2a0806")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -190,8 +197,11 @@ func render(frame: Dictionary, roster: Dictionary, me: int, delta: float) -> voi
 	# 카메라를 먼저 옮긴다: 캐릭터를 "이번 프레임 카메라" 기준 픽셀에 맞춰 놓아야 하므로
 	_update_follow(frame.get("p", {}), delta)
 	_update_shake(delta)
+	_sync_arena(frame, delta)
 	_sync_players(frame.get("p", {}), roster, delta)
 	_sync_projectiles(frame.get("j", {}))
+	_sync_pickups(frame.get("pk", {}))
+	_sync_meteors(frame.get("mt", {}))
 	_overlay.update_state(frame, roster, me, delta)
 
 
@@ -234,9 +244,13 @@ func play_event(ev: Dictionary) -> void:
 		"death":
 			var in_lava: bool = ev.get("lava", true)
 			var victim: WizardModel = _models.get(ev["id"])
+			var fall: bool = ev.get("fall", false)
 			if victim:
-				victim.die(in_lava)
-			if in_lava:
+				victim.die(in_lava and not fall, fall)
+			if fall:   # 낭떠러지: 떨어지며 보라 빛 꼬리
+				_fx.burst(to3d(ev["pos"], 0.4), Color("#9b6bff"), 18, 2.0, 0.7, Vector3.DOWN, 40.0, -6.0, 1.2)
+				_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.4, "color": Color("#9b6bff"), "size": 22.0})
+			elif in_lava:
 				_fx.lava_death(to3d(ev["pos"]), Look.player_color(_roster, ev["id"]), Look.hat_style(int(_roster.get(ev["id"], {}).get("lk", 0))))
 				_fx.flash(to3d(ev["pos"], 0.3), Color("#ff7a1a"), 1.8, 0.16)
 				_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.5, "color": Color("#ffb347"), "size": 34.0})
@@ -263,6 +277,26 @@ func play_event(ev: Dictionary) -> void:
 			_fx.flash(to3d(ev["pos"], 0.6), rc, 1.1, 0.1)
 			_fx.burst(to3d(ev["pos"], 0.6), rc, 18, 4.0, 0.35)
 			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.3, "color": rc, "size": 22.0})
+		"supply":
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.5, "color": Look.BUFF_COLORS[int(ev["kind"])], "size": 16.0})
+		"supply_land":
+			var lc: Color = Look.BUFF_COLORS[int(ev["kind"])]
+			_fx.burst(to3d(ev["pos"], 0.1), Color("#c9b79a"), 16, 2.5, 0.5, Vector3.UP, 70.0, -8.0, 1.2)
+			_fx.flash(to3d(ev["pos"], 0.4), lc, 0.9, 0.1)
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.35, "color": lc, "size": 20.0})
+		"pickup":
+			var pc: Color = Look.BUFF_COLORS[int(ev["kind"])]
+			_fx.flash(to3d(ev["pos"], 0.7), pc, 1.4, 0.14)
+			_fx.burst(to3d(ev["pos"], 0.6), pc, 30, 4.0, 0.6, Vector3.UP, 180.0, -3.0, 1.2)
+			_fx.light_pillar(to3d(ev["pos"]), pc, 2.4, 0.3)
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.4, "color": pc, "size": 26.0})
+		"meteor":
+			var mc := Color("#ff7a1a")
+			_fx.flash(to3d(ev["pos"], 0.4), mc, 2.4, 0.16)
+			_fx.impact(to3d(ev["pos"], 0.3), mc, Vector3.ZERO, 1.8)
+			_fx.burst(to3d(ev["pos"], 0.1), Color("#5a4a5e"), 16, 3.0, 0.9, Vector3.UP, 60.0, -10.0, 1.6)
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.45, "color": mc, "size": Tuning.METEOR_RADIUS * 1.2})
+			shake(3.0)
 		"shrink":
 			# 줄어드는 가장자리에서 불똥이 튄다
 			var r := float(ev.get("radius", Tuning.ARENA_RADIUS)) + Tuning.SHRINK_STEP
@@ -306,6 +340,14 @@ func _sync_players(players: Dictionary, roster: Dictionary, delta: float) -> voi
 		model.update_state(entry, delta)
 		if not alive:
 			continue
+		# 보급 강화: 초인은 크게, 신속은 발밑에 초록 잔상
+		var buff := int(entry.get("bf", Tuning.Buff.NONE))
+		var target_scale := MODEL_SCALE * (GIANT_SCALE if buff == Tuning.Buff.GIANT else 1.0)
+		model.scale = model.scale.lerp(Vector3.ONE * target_scale, 1.0 - exp(-delta * 10.0))
+		if buff == Tuning.Buff.HASTE and (flags & PlayerState.FLAG_MOVING) != 0 and randf() < delta * 30.0:
+			_fx.burst(model.position + Vector3(0, 0.1, 0), Look.BUFF_COLORS[Tuning.Buff.HASTE], 2, 0.4, 0.35, Vector3.UP, 40.0, 0.0, 0.8)
+		if buff == Tuning.Buff.GIANT and randf() < delta * 8.0:
+			_fx.burst(model.position + Vector3(0, 0.9, 0), Look.BUFF_COLORS[Tuning.Buff.GIANT], 2, 1.0, 0.4, Vector3.UP, 180.0, 0.0, 0.9)
 		# 밀려나는 중엔 발밑에서 먼지(용암 위면 불똥)가 계속 튄다
 		var in_lava := (flags & PlayerState.FLAG_LAVA) != 0
 		var dust := Color("#ff9a3c") if in_lava else Color("#8a8098")
@@ -332,6 +374,103 @@ func _sync_projectiles(projectiles: Dictionary) -> void:
 		if not projectiles.has(id):
 			_projectile_nodes[id].queue_free()
 			_projectile_nodes.erase(id)
+
+
+# ─────────────────────────── 맵 · 보급 · 운석 ───────────────────────────
+
+const GIANT_SCALE := 1.35
+const SUPPLY_DROP_HEIGHT := 9.0     ## 보급 상자가 떨어지기 시작하는 높이 (m)
+const METEOR_HEIGHT := 12.0
+
+
+## 라운드 맵이 바뀌면 발판·용암·배경을 바꾼다. 끈적이 웅덩이는 가끔 거품
+func _sync_arena(frame: Dictionary, delta: float) -> void:
+	var kind := int(frame.get("ak", Tuning.Arena.NORMAL))
+	var pools: Array = frame.get("pl", [])
+	var key := str(pools)
+	if kind != _arena_kind or key != _arena_pools_key:
+		_arena_kind = kind
+		_arena_pools_key = key
+		var pools_m := []
+		for p: Vector3 in pools:
+			var c := to3d(Vector2(p.x, p.y))
+			pools_m.append(Vector3(c.x, c.z, p.z * UNIT))
+		_arena.set_kind(kind, pools_m)
+		_env.background_color = Color("#06030c") if kind == Tuning.Arena.ABYSS else (Color("#061426") if kind == Tuning.Arena.ICE else Color("#2a0806"))
+	if kind == Tuning.Arena.SLIME:
+		_bubble_timer -= delta
+		if _bubble_timer <= 0.0:
+			_bubble_timer = 0.15
+			var at := _arena.random_pool_point()
+			if at != Vector3.INF:
+				_fx.burst(at, Color("#b6ff6a"), 3, 1.0, 0.45, Vector3.UP, 25.0, -4.0, 0.8)
+
+
+## 보급 상자: 떨어지는 중엔 하늘에서 내려오고, 떨어진 뒤엔 둥실둥실 + 빛
+func _sync_pickups(pickups: Dictionary) -> void:
+	for id: int in pickups:
+		var pk: Dictionary = pickups[id]
+		var node: Node3D = _pickup_nodes.get(id)
+		if node == null:
+			node = _make_crate(int(pk["k"]))
+			_projectiles_root.add_child(node)
+			_pickup_nodes[id] = node
+		var fall := float(pk.get("f", 0.0))
+		var base := to3d(pk["pos"])
+		if fall > 0.0:
+			var k := fall / Tuning.SUPPLY_FALL
+			node.position = base + Vector3(0, 0.3 + k * k * SUPPLY_DROP_HEIGHT, 0)
+			node.rotation.y = k * 3.0
+		else:
+			var t := Time.get_ticks_msec() / 1000.0
+			node.position = base + Vector3(0, 0.38 + sin(t * 4.0 + id) * 0.07, 0)
+			node.rotation.y = t * 1.6
+	for id: int in _pickup_nodes.keys():
+		if not pickups.has(id):
+			_pickup_nodes[id].queue_free()
+			_pickup_nodes.erase(id)
+
+
+func _make_crate(kind: int) -> Node3D:
+	var c: Color = Look.BUFF_COLORS[kind]
+	var root := Node3D.new()
+	MeshKit.add(root, MeshKit.box(Vector3(0.42, 0.42, 0.42)), Vector3.ZERO, MeshKit.toon_material(Color("#8a5a33")))
+	MeshKit.add(root, MeshKit.box(Vector3(0.46, 0.1, 0.46)), Vector3(0, 0.08, 0), MeshKit.glow_material(c))
+	MeshKit.add(root, MeshKit.box(Vector3(0.1, 0.46, 0.46)), Vector3.ZERO, MeshKit.glow_material(c))
+	var light := OmniLight3D.new()
+	light.light_color = c
+	light.light_energy = 1.4
+	light.omni_range = 2.0
+	root.add_child(light)
+	root.add_child(Fx3D.trail(c))
+	return root
+
+
+## 운석: 붉은 예고 원(오버레이)이 보이는 동안 하늘에서 불타며 떨어진다
+func _sync_meteors(meteors: Dictionary) -> void:
+	for id: int in meteors:
+		var m: Dictionary = meteors[id]
+		var node: Node3D = _meteor_nodes.get(id)
+		if node == null:
+			node = Node3D.new()
+			var rock := MeshKit.add(node, MeshKit.sphere(0.32, 8), Vector3.ZERO, MeshKit.toon_material(Color("#3a2a2e")))
+			rock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var glow := MeshKit.add(node, MeshKit.sphere(0.42, 8), Vector3.ZERO, MeshKit.glow_material(Color("#ff5a1a"), 0.55))
+			glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.add_child(Fx3D.fire_trail())
+			var light := OmniLight3D.new()
+			light.light_color = Color("#ff7a1a")
+			light.light_energy = 1.6
+			light.omni_range = 3.0
+			node.add_child(light)
+			_projectiles_root.add_child(node)
+			_meteor_nodes[id] = node
+		var k := clampf(float(m["t"]) / Tuning.METEOR_WARN, 0.0, 1.0)
+		node.position = to3d(m["pos"]) + Vector3(k * 2.5, 0.3 + k * METEOR_HEIGHT, -k * 1.0)
+	for id: int in _meteor_nodes.keys():
+		if not meteors.has(id):
+			_meteor_nodes[id].queue_free()
+			_meteor_nodes.erase(id)
 
 
 func _make_projectile(kind: int) -> Node3D:

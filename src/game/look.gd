@@ -52,6 +52,9 @@ static func font_for(size: int) -> Font:
 	return FONT_BOLD if size >= 22 else FONT
 
 
+## 보급 강화 색 (상자·빛·알림): 초인 빨강, 신속 초록, 보호막 파랑 (Tuning.Buff 순서)
+const BUFF_COLORS := [Color.WHITE, Color("#ff5a5a"), Color("#59ffb0"), Color("#59c8ff")]
+
 ## 모자 꾸미기: [이름, WizardModel style]. 메뉴에서 고르고 모든 플레이어에게 보인다 (roster "lk")
 const HAT_PRESETS := [
 	["기본", {}],
