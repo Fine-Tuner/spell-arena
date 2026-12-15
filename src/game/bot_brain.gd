@@ -10,9 +10,23 @@ extends RefCounted
 
 const PREFERRED_DISTANCE := 110.0
 const DODGE_RANGE := 75.0
-const AIM_ERROR := 0.10        ## 조준 오차 (라디안). 0이면 백발백중
-const DODGE_CHANCE := 0.55     ## 날아오는 투사체를 알아채고 피할 확률
-const REACTION := Vector2(0.3, 0.8)   ## 공격 판단 간격 (초, 최소~최대)
+
+## 난이도 (혼자 연습에서 고른다). 조준 오차·피하기·반응 속도·예측 조준·방어 스킬로 차이를 둔다
+enum Level { EASY, NORMAL, HARD }
+const LEVEL_NAMES := ["쉬움", "보통", "어려움"]
+const LEVELS := {
+	#               조준 오차(라디안)  피할 확률       공격 판단 간격(초)               예측 조준 비율  반사막·탈출 확률
+	Level.EASY:   {"aim_error": 0.30, "dodge": 0.15, "reaction": Vector2(0.9, 1.7), "lead": 0.3, "defend": 0.2},
+	Level.NORMAL: {"aim_error": 0.10, "dodge": 0.55, "reaction": Vector2(0.3, 0.8), "lead": 1.0, "defend": 0.5},
+	Level.HARD:   {"aim_error": 0.03, "dodge": 0.85, "reaction": Vector2(0.15, 0.4), "lead": 1.0, "defend": 0.85},
+}
+
+var level := Level.NORMAL
+var aim_error := 0.10          ## 조준 오차 (라디안). 0이면 백발백중
+var dodge_chance := 0.55       ## 날아오는 투사체를 알아채고 피할 확률
+var reaction := Vector2(0.3, 0.8)   ## 공격 판단 간격 (초, 최소~최대)
+var lead_factor := 1.0         ## 상대 이동을 얼마나 예측해서 쏘나 (0 = 지금 위치)
+var defend_chance := 0.5       ## 투사체가 코앞일 때 반사막, 용암에서 점멸 탈출을 쓸 확률
 
 var _rng := RandomNumberGenerator.new()
 var _wander := Vector2.ZERO
@@ -23,11 +37,22 @@ var _velocities := {}          ## {id: Vector2}
 var _dodge_rolls := {}         ## {투사체 id: 피할지 여부} (한 번만 굴린다)
 
 
-func _init(seed_value: int = 0) -> void:
+func _init(seed_value: int = 0, start_level: int = Level.NORMAL) -> void:
+	set_level(start_level)
 	if seed_value != 0:
 		_rng.seed = seed_value
 	else:
 		_rng.randomize()
+
+
+func set_level(new_level: int) -> void:
+	level = clampi(new_level, Level.EASY, Level.HARD)
+	var cfg: Dictionary = LEVELS[level]
+	aim_error = cfg["aim_error"]
+	dodge_chance = cfg["dodge"]
+	reaction = cfg["reaction"]
+	lead_factor = cfg["lead"]
+	defend_chance = cfg["defend"]
 
 
 func think(frame: Dictionary, my_id: int, roster: Dictionary, input: PlayerInput, dt: float) -> void:
@@ -47,7 +72,7 @@ func think(frame: Dictionary, my_id: int, roster: Dictionary, input: PlayerInput
 		return
 	_attack_timer -= dt
 	if _attack_timer <= 0.0 and enemy_id != 0:
-		_attack_timer = _rng.randf_range(REACTION.x, REACTION.y)
+		_attack_timer = _rng.randf_range(reaction.x, reaction.y)
 		_attack(players[enemy_id], enemy_id, pos, owned, cds, input)
 
 
@@ -84,7 +109,7 @@ func _choose_move(frame: Dictionary, my_id: int, pos: Vector2, enemy_id: int, dt
 		if to_me.length() > DODGE_RANGE or to_me.dot(pdir) <= 0.0:
 			continue
 		if not _dodge_rolls.has(proj_id):
-			_dodge_rolls[proj_id] = _rng.randf() < DODGE_CHANCE
+			_dodge_rolls[proj_id] = _rng.randf() < dodge_chance
 		if _dodge_rolls[proj_id]:
 			var side := pdir.orthogonal()
 			if side.dot(to_me) < 0.0:
@@ -99,12 +124,14 @@ func _choose_move(frame: Dictionary, my_id: int, pos: Vector2, enemy_id: int, dt
 func _survive(frame: Dictionary, my_id: int, pos: Vector2, owned: Dictionary, cds: Array, input: PlayerInput) -> bool:
 	var arena_r: float = frame.get("ar", Tuning.ARENA_RADIUS)
 	var outside := pos.distance_to(Tuning.ARENA_CENTER) > arena_r - 4.0
-	if outside and _ready(Tuning.Spell.BLINK, owned, cds):
+	# 용암 탈출: 보통·어려움은 바로, 쉬움은 늦게 알아챈다 (초당 defend×4번 꼴로 알아챔)
+	var notices := defend_chance >= 0.5 or _rng.randf() < defend_chance * 4.0 / Engine.physics_ticks_per_second
+	if outside and notices and _ready(Tuning.Spell.BLINK, owned, cds):
 		_cast(input, Tuning.Spell.BLINK, Tuning.ARENA_CENTER)
 		return true
 	if _ready(Tuning.Spell.REFLECT, owned, cds):
 		for proj: Dictionary in frame.get("j", {}).values():
-			if int(proj["o"]) != my_id and pos.distance_to(proj["pos"]) < 28.0 and _rng.randf() < 0.5:
+			if int(proj["o"]) != my_id and pos.distance_to(proj["pos"]) < 28.0 and _rng.randf() < defend_chance:
 				_cast(input, Tuning.Spell.REFLECT, pos)
 				return true
 	return false
@@ -131,9 +158,9 @@ func _aim(from: Vector2, target: Vector2, target_id: int, projectile_speed: floa
 	var lead := Vector2.ZERO
 	if projectile_speed > 0.0:
 		var travel := from.distance_to(target) / projectile_speed
-		lead = (_velocities.get(target_id, Vector2.ZERO) as Vector2) * travel
+		lead = (_velocities.get(target_id, Vector2.ZERO) as Vector2) * travel * lead_factor
 	var aim := target + lead - from
-	return from + aim.rotated(_rng.randf_range(-AIM_ERROR, AIM_ERROR))
+	return from + aim.rotated(_rng.randf_range(-aim_error, aim_error))
 
 
 # ─────────────────────────── 상점 ───────────────────────────

@@ -590,3 +590,49 @@ func test_snapshot_lerp_skips_warp() -> void:
 	b["p"][1]["w"] = 2
 	var warped := SnapshotBuffer.lerp_frames(a, b, 0.5)
 	t.check(warped["p"][1]["pos"] == Vector2(100, 0), "순간이동(warp 변경)은 보간하지 않아야 함")
+
+
+# ─────────────────────────── 봇 난이도 ───────────────────────────
+
+## 봇끼리 경기 한 판 (끝날 때까지). 이긴 쪽 id를 돌려준다
+func _bot_match(levels: Dictionary, seed_value: int) -> int:
+	var sim := _sim(levels.size())
+	sim.rng.seed = seed_value
+	var brains := {}
+	var inputs := {}
+	for id: int in levels:
+		brains[id] = BotBrain.new(seed_value * 10 + id, levels[id])
+		inputs[id] = _input(sim, id)
+	sim.start_match()
+	var was_shop := false
+	for tick in 60 * 60 * 6:   # 최대 6분
+		var frame := sim.snapshot()
+		var roster := sim.roster()
+		for id: int in brains:
+			brains[id].think(frame, id, roster, inputs[id], DT)
+			inputs[id].seq += 1
+		sim.step(DT)
+		var shop := sim.phase == Tuning.Phase.SHOP
+		if shop and not was_shop:
+			for id: int in brains:
+				var p := _player(sim, id)
+				var spell: int = brains[id].choose_purchase(p.spells, p.gold)
+				if spell >= 0:
+					sim.buy(id, spell)
+		was_shop = shop
+		if sim.match_winner != 0:
+			return sim.match_winner
+	return 0
+
+
+func test_bot_difficulty_matters() -> void:
+	var hard_wins := 0
+	var games := 6
+	for g in games:
+		# 자리(스폰 위치) 영향을 없애려고 번갈아 배치
+		var hard_id := 1 if g % 2 == 0 else 2
+		var easy_id := 3 - hard_id
+		var winner := _bot_match({hard_id: BotBrain.Level.HARD, easy_id: BotBrain.Level.EASY}, 100 + g)
+		if winner == hard_id:
+			hard_wins += 1
+	t.check(hard_wins >= 5, "어려움 봇이 쉬움 봇을 거의 다 이긴다 (%d/%d승)" % [hard_wins, games])

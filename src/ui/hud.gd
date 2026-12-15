@@ -12,6 +12,7 @@ extends Control
 signal start_requested
 signal add_bot_requested
 signal remove_bot_requested
+signal bot_level_requested            ## 봇 난이도 바꾸기 (쉬움 → 보통 → 어려움 → 쉬움)
 signal buy_requested(spell: int)
 signal leave_requested
 
@@ -32,6 +33,7 @@ var _host_tip := ""
 var _mobile := false
 var _start_button: Button
 var _bot_buttons: HBoxContainer
+var _bot_level_button: Button
 var _spell_bar: SpellBar
 var _shop: ShopPanel
 var _pause: PauseMenu
@@ -112,13 +114,13 @@ func _ready() -> void:
 	# 연습용 봇 추가/제거 (호스트, 대기실에서만)
 	_bot_buttons = HBoxContainer.new()
 	_bot_buttons.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_bot_buttons.offset_left = -60
-	_bot_buttons.offset_right = 60
+	_bot_buttons.offset_left = -95
+	_bot_buttons.offset_right = 95
 	_bot_buttons.offset_top = -100
 	_bot_buttons.offset_bottom = -82
 	_bot_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(_bot_buttons)
-	for spec: Array in [["봇 빼기", remove_bot_requested], ["봇 추가", add_bot_requested]]:
+	for spec: Array in [["봇 빼기", remove_bot_requested], ["봇 추가", add_bot_requested], ["봇: 보통", bot_level_requested]]:
 		var b := Button.new()
 		b.text = spec[0]
 		b.focus_mode = Control.FOCUS_NONE
@@ -127,6 +129,8 @@ func _ready() -> void:
 		var sig: Signal = spec[1]
 		b.pressed.connect(func() -> void: sig.emit())
 		_bot_buttons.add_child(b)
+		if sig == bot_level_requested:
+			_bot_level_button = b
 
 	_spell_bar = SpellBar.new()
 	var w := SpellBar.bar_width()
@@ -167,6 +171,11 @@ func _ready() -> void:
 
 
 ## 모바일: 스킬 칸 숨기고 체력바만 (스킬은 터치 버튼으로)
+func set_bot_level(name: String) -> void:
+	if _bot_level_button:
+		_bot_level_button.text = "봇: %s" % name
+
+
 func set_stall(stalled: bool) -> void:
 	_stall.visible = stalled
 

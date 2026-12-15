@@ -68,6 +68,8 @@ func _ready() -> void:
 	_hud.start_requested.connect(_on_start_requested)
 	_hud.add_bot_requested.connect(_add_bot)
 	_hud.remove_bot_requested.connect(_remove_bot)
+	_hud.bot_level_requested.connect(_cycle_bot_level)
+	_hud.set_bot_level(BotBrain.LEVEL_NAMES[Settings.bot_level])
 	_hud.buy_requested.connect(_on_buy_requested)
 	if Net.platform == Tuning.Platform.MOBILE:
 		_setup_touch()
@@ -246,8 +248,24 @@ func _add_bot() -> void:
 		return
 	var id := _next_bot_id
 	_next_bot_id -= 1
-	_sim.add_player(id, "봇%d" % -id, Tuning.Platform.BOT)
-	_bots[id] = BotBrain.new()
+	_sim.add_player(id, _bot_name(id), Tuning.Platform.BOT)
+	_bots[id] = BotBrain.new(0, Settings.bot_level)
+
+
+func _bot_name(id: int) -> String:
+	return "봇%d·%s" % [-id, BotBrain.LEVEL_NAMES[Settings.bot_level]]
+
+
+## 봇 난이도: 쉬움 → 보통 → 어려움 → 쉬움. 이미 있는 봇에도 바로 적용 (이름도 바뀐다)
+func _cycle_bot_level() -> void:
+	if not multiplayer.is_server():
+		return
+	Settings.set_bot_level((Settings.bot_level + 1) % BotBrain.LEVEL_NAMES.size())
+	_hud.set_bot_level(BotBrain.LEVEL_NAMES[Settings.bot_level])
+	for id: int in _bots:
+		_bots[id].set_level(Settings.bot_level)
+		_sim.players[id].name = _bot_name(id)
+	_sim.roster_dirty = true
 
 
 ## 빠른 시작: 사람을 기다리다 아무도 안 오면 봇을 넣고 바로 경기 시작 (빈 방에서 멍하니 기다리지 않게)
