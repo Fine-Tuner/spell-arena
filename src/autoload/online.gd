@@ -63,15 +63,15 @@ func _ready() -> void:
 		lobby_url = DevArgs.value("lobby")
 	relay_only = DevArgs.has("relay-only")
 	if OS.has_feature("web"):  # 웹: 주소 뒤 ?lobby=ws://... 로 로비를 바꿀 수 있다 (로컬 테스트용), ?relay=1 이면 중계만
-		var from_query := _query_param("lobby")
+		var from_query := query_param("lobby")
 		if from_query != "":
 			lobby_url = from_query
-		relay_only = relay_only or _query_param("relay") == "1"
+		relay_only = relay_only or query_param("relay") == "1"
 	_log("ready done (lobby=%s, relay_only=%s, signals hooked)" % [lobby_url, relay_only])
 
 
 ## 웹 주소 ?이름=값 읽기. 항상 문자열로 받아서 비교한다 (JS 값 → GDScript 변환 차이로 멈추지 않게)
-func _query_param(param: String) -> String:
+func query_param(param: String) -> String:
 	var v: Variant = JavaScriptBridge.eval("String(new URLSearchParams(window.location.search).get('%s') || '')" % param, true)
 	return v if v is String else ""
 

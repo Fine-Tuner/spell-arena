@@ -34,12 +34,12 @@ const base = process.env.SITE
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const browser = await chromium.launch({ executablePath: CHROME, args: ['--use-angle=metal', '--enable-gpu', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] })
-async function open(name, extra) {
+async function open(name, extra, room = '') {
   const ctx = await browser.newContext({ viewport: { width: 844, height: 390 } })
   const page = await ctx.newPage()
   const logs = []
   page.on('console', (m) => logs.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${m.text()}`))
-  await page.goto(`${base}&args=${extra.join(',')}`)
+  await page.goto(`${base}&args=${extra.join(',')}${room ? `&room=${room}` : ''}`)
   return { name, ctx, page, logs }
 }
 const t0 = Date.now()
@@ -61,9 +61,10 @@ for (let i = 0; i < 40 && !code; i++) {
   const m = host.logs.map((l) => l.match(/hosted room ([A-Z]{4})/)).find(Boolean)
   if (m) code = m[1]; else await sleep(250)
 }
-const guestArgs = [code ? `--online-join=${code}` : '--online-quick', '--bot', '--net-log', `--name=Guest`]
+// INVITE=1: 초대 링크(?room=코드)만으로 들어가 본다 (참가 옵션 없이)
+const guestArgs = process.env.INVITE ? ['--bot', `--name=Guest`] : [code ? `--online-join=${code}` : '--online-quick', '--bot', '--net-log', `--name=Guest`]
 if (MODE === 'close') guestArgs.push(`--drop-lobby-after=${AT}`)
-const guest = process.env.GUEST === 'native' ? native('guest', guestArgs) : await open('guest', guestArgs)
+const guest = process.env.GUEST === 'native' ? native('guest', guestArgs) : await open('guest', guestArgs, process.env.INVITE ? code : '')
 
 if (MODE === 'offline') {
   // 참가자 브라우저 시계로 AT초쯤에 네트워크를 끊었다가 40초 뒤 복구

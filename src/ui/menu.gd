@@ -56,6 +56,7 @@ func _ready() -> void:
 	Net.last_message = ""
 	_show_rooms(Online.rooms)
 	_run_dev_args.call_deferred()
+	_join_from_link.call_deferred()
 
 
 func _process(delta: float) -> void:
@@ -163,6 +164,18 @@ func _animate_background(delta: float) -> void:
 		roster[i + 1] = {"slot": i}
 	var frame := {"t": 0, "ph": Tuning.Phase.WARMUP, "ar": Tuning.ARENA_RADIUS, "aw": false, "p": players, "j": {}}
 	_background.render(frame, roster, 0, delta)
+
+
+## 초대 링크(?room=ABCD)로 열었으면 그 방으로 바로 들어간다 (한 번만: 주소에서 room을 지워서 메뉴로 돌아와도 다시 안 들어감)
+func _join_from_link() -> void:
+	if not OS.has_feature("web") or _busy:
+		return
+	var code := Online.query_param("room").strip_edges().to_upper()
+	if code.length() != 4:
+		return
+	JavaScriptBridge.eval("(function(){var u=new URL(location.href);u.searchParams.delete('room');history.replaceState(null,'',u.toString());})()", true)
+	_code.text = code
+	_join(code)
 
 
 ## "처음이라면: 따라 하기" (혼자 연습 버튼 위). 아직 안 해 봤으면 노란색으로 눈에 띄게

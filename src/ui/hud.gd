@@ -13,6 +13,8 @@ signal start_requested
 signal add_bot_requested
 signal remove_bot_requested
 signal bot_level_requested            ## 봇 난이도 바꾸기 (쉬움 → 보통 → 어려움 → 쉬움)
+signal rematch_requested              ## 경기 결과 화면에서 "한 판 더" (방장)
+signal invite_requested               ## 온라인 방 대기실에서 "초대 링크 복사" (방장)
 signal buy_requested(spell: int)
 signal leave_requested
 
@@ -36,6 +38,10 @@ var _bot_buttons: HBoxContainer
 var _bot_level_button: Button
 var _tutorial: Label                  ## 따라 하기 안내 (위쪽 가운데, 노란색). 비어 있으면 안 보임
 var tutorial_mode := false            ## 따라 하기 중: 봇·시작 버튼 숨김
+var rematch_pending := false          ## 방장이 "한 판 더"를 눌렀다 (결과 화면이 끝나면 바로 시작)
+var _rematch_button: Button
+var _invite_button: Button
+var _invite_text := ""                ## 화면에 보여 줄 초대 링크 (복사가 안 되는 브라우저도 있어서)
 var _spell_bar: SpellBar
 var _shop: ShopPanel
 var _pause: PauseMenu
@@ -117,6 +123,39 @@ func _ready() -> void:
 	_start_button.pressed.connect(func() -> void: start_requested.emit())
 	add_child(_start_button)
 
+	# 경기 결과 화면: 한 판 더 (방장)
+	_rematch_button = Button.new()
+	_rematch_button.text = "한 판 더!"
+	_rematch_button.focus_mode = Control.FOCUS_NONE
+	_rematch_button.add_theme_font_size_override("font_size", FONT_NORMAL)
+	_rematch_button.add_theme_color_override("font_color", Color("#ffd84d"))
+	_rematch_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_rematch_button.offset_left = -60
+	_rematch_button.offset_right = 60
+	_rematch_button.offset_top = -78
+	_rematch_button.offset_bottom = -58
+	_rematch_button.pressed.connect(func() -> void:
+		rematch_pending = true
+		_rematch_button.text = "곧 시작해요!"
+		rematch_requested.emit())
+	_rematch_button.visible = false
+	add_child(_rematch_button)
+
+	# 온라인 방 대기실: 초대 링크 (방장)
+	_invite_button = Button.new()
+	_invite_button.text = "초대 링크 복사"
+	_invite_button.focus_mode = Control.FOCUS_NONE
+	_invite_button.add_theme_font_override("font", Look.FONT_SMALL)
+	_invite_button.add_theme_font_size_override("font_size", FONT_SMALL)
+	_invite_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_invite_button.offset_left = -95
+	_invite_button.offset_right = 95
+	_invite_button.offset_top = -122
+	_invite_button.offset_bottom = -104
+	_invite_button.pressed.connect(func() -> void: invite_requested.emit())
+	_invite_button.visible = false
+	add_child(_invite_button)
+
 	# 연습용 봇 추가/제거 (호스트, 대기실에서만)
 	_bot_buttons = HBoxContainer.new()
 	_bot_buttons.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -182,6 +221,12 @@ func set_tutorial(text: String) -> void:
 	_tutorial.text = text
 
 
+## 초대 링크를 복사했다고 알리고, 복사가 안 되는 브라우저를 위해 화면에도 보여 준다
+func show_invite(url: String) -> void:
+	_invite_button.text = "복사했어요! 친구에게 보내세요"
+	_invite_text = url.replace("https://", "")
+
+
 func set_bot_level(name: String) -> void:
 	if _bot_level_button:
 		_bot_level_button.text = "봇: %s" % name
@@ -221,6 +266,11 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 	_bot_buttons.visible = _start_button.visible and not tutorial_mode
 	if tutorial_mode:
 		_start_button.visible = false
+	_rematch_button.visible = is_host and phase == Tuning.Phase.MATCH_END and not tutorial_mode
+	if phase != Tuning.Phase.MATCH_END and phase != Tuning.Phase.WARMUP:
+		rematch_pending = false
+		_rematch_button.text = "한 판 더!"
+	_invite_button.visible = is_host and phase == Tuning.Phase.WARMUP and Net.mode() == "online"
 	if phase == Tuning.Phase.WARMUP:
 		_controls.text = "왼쪽 조이스틱: 이동\n오른쪽 버튼: 스킬 (끌어서 조준)" if _mobile \
 			else "우클릭·WASD  이동\nQ E R F Space  스킬\nEsc  메뉴 · F11  전체화면"
@@ -249,6 +299,10 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 
 	var dead := not mine.is_empty() and (int(mine.get("fl", 0)) & PlayerState.FLAG_ALIVE) == 0
 	_hint.text = "관전 중 · 다음 라운드를 기다려요" if dead and phase == Tuning.Phase.FIGHT else ""
+	if phase == Tuning.Phase.MATCH_END and not is_host:
+		_hint.text = "방장이 '한 판 더'를 누르면 바로 다음 경기가 시작돼요"
+	elif _invite_button.visible and _invite_text != "":
+		_hint.text = _invite_text
 
 
 func on_event(ev: Dictionary, roster: Dictionary, me: int) -> void:

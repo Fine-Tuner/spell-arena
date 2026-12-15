@@ -69,6 +69,8 @@ func _ready() -> void:
 	_hud.add_bot_requested.connect(_add_bot)
 	_hud.remove_bot_requested.connect(_remove_bot)
 	_hud.bot_level_requested.connect(_cycle_bot_level)
+	_hud.rematch_requested.connect(func() -> void: NetLog.add("[game] rematch requested"))
+	_hud.invite_requested.connect(_copy_invite)
 	_hud.set_bot_level(BotBrain.LEVEL_NAMES[Settings.bot_level])
 	_hud.buy_requested.connect(_on_buy_requested)
 	if Net.platform == Tuning.Platform.MOBILE:
@@ -179,6 +181,13 @@ func _setup_touch() -> void:
 func _host_tick(delta: float) -> void:
 	_sim.set_input(multiplayer.get_unique_id(), _input.state)
 	_tick_quick_fill(delta)
+	if DevArgs.has("auto-rematch") and _sim.phase == Tuning.Phase.MATCH_END:
+		_hud.rematch_pending = true   # 테스트: 결과 화면에서 "한 판 더"를 누른 것처럼
+	# 한 판 더: 결과 화면이 끝나 대기실로 돌아오면 바로 시작
+	if _hud.rematch_pending and _sim.phase == Tuning.Phase.WARMUP:
+		_hud.rematch_pending = false
+		NetLog.add("[game] rematch: start next match")
+		_sim.start_match()
 	if _autostart and _sim.phase == Tuning.Phase.WARMUP:
 		_sim.start_match()
 	for id: int in _bots:
@@ -273,6 +282,17 @@ func _leave_tutorial() -> void:
 	LanDiscovery.stop_announcing()
 	Net.leave()
 	get_tree().change_scene_to_file(MENU_SCENE)
+
+
+## 초대 링크: 웹 주소 + ?room=방코드. 이 주소로 열면 메뉴가 그 방으로 바로 들어간다
+const INVITE_BASE := "https://fine-tuner.github.io/spell-arena/"
+
+
+func _copy_invite() -> void:
+	var url := "%s?room=%s" % [INVITE_BASE, Online.room_code]
+	DisplayServer.clipboard_set(url)
+	_hud.show_invite(url)
+	NetLog.add("[game] invite link copied: %s" % url)
 
 
 func _bot_name(id: int) -> String:
