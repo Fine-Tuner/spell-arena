@@ -636,3 +636,25 @@ func test_bot_difficulty_matters() -> void:
 		if winner == hard_id:
 			hard_wins += 1
 	t.check(hard_wins >= 5, "어려움 봇이 쉬움 봇을 거의 다 이긴다 (%d/%d승)" % [hard_wins, games])
+
+
+# ─────────────────────────── 모바일 조준 보정 ───────────────────────────
+
+func test_aim_assist() -> void:
+	var me := Vector2(100, 100)
+	var max_a := deg_to_rad(12.0)
+	# 오른쪽으로 끌었는데 적이 오른쪽 8° 아래 → 적 쪽으로
+	var enemy := me + Vector2.from_angle(deg_to_rad(8.0)) * 150.0
+	var d := TouchControls.assist_direction(me, Vector2.RIGHT, [enemy], max_a, 300.0)
+	t.check(absf(d.angle_to(enemy - me)) < 0.001, "12° 안의 적 쪽으로 조준이 맞춰짐")
+	# 20° 벗어나 있으면 그대로
+	var far_angle := me + Vector2.from_angle(deg_to_rad(20.0)) * 150.0
+	t.check(TouchControls.assist_direction(me, Vector2.RIGHT, [far_angle], max_a, 300.0) == Vector2.RIGHT, "각도 밖의 적은 무시")
+	# 사거리 밖이면 그대로
+	var far_away := me + Vector2.RIGHT * 500.0
+	t.check(TouchControls.assist_direction(me, Vector2.from_angle(0.05), [far_away], max_a, 300.0) == Vector2.from_angle(0.05), "사거리 밖의 적은 무시")
+	# 둘 중 각도가 더 가까운 적
+	var a := me + Vector2.from_angle(deg_to_rad(10.0)) * 100.0
+	var b := me + Vector2.from_angle(deg_to_rad(-3.0)) * 200.0
+	var pick := TouchControls.assist_direction(me, Vector2.RIGHT, [a, b], max_a, 300.0)
+	t.check(absf(pick.angle_to(b - me)) < 0.001, "더 가까운 각도의 적을 고름")

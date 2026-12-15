@@ -39,6 +39,8 @@ const WIN_ROUNDS := 3             ## 먼저 이만큼 라운드를 이기면 경
 const MIN_PLAYERS_TO_START := 2
 const QUICK_FILL_WAIT := 8.0     ## 빠른 시작으로 만든 방에 이만큼(초) 아무도 안 오면 봇을 넣고 바로 시작
 const QUICK_FILL_BOTS := 1       ## 그때 넣는 봇 수
+const AIM_ASSIST_ANGLE := 12.0   ## 모바일 조준 보정: 끈 방향에서 이 각도(도) 안에 적이 있으면 그 적 쪽으로 맞춘다
+const AIM_ASSIST_RANGE := 1.15   ## 스킬 사거리의 이 배수 안에 있는 적만 (유도탄은 사거리가 없어 280 기준)
 
 # ── 골드 ──────────────────────────────────────────────
 const GOLD_START := 0

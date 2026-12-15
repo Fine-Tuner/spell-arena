@@ -158,12 +158,33 @@ func _cast_aimed() -> void:
 	input.cast(_aim_spell, me + dir * reach)
 
 
-## 조준 방향 (월드)
+## 조준 방향 (월드). 공격 스킬은 조준 보정이 들어간다 (조준선도 보정된 방향으로 그려져서 미리 보인다)
 func _aim_direction() -> Vector2:
 	var drag := _aim_pos - _aim_start
 	if drag.length() < DEADZONE:
 		return Vector2.ZERO
-	return _screen_to_world_dir(drag)
+	var dir := _screen_to_world_dir(drag)
+	if _aim_spell in [Tuning.Spell.FIREBALL, Tuning.Spell.LIGHTNING, Tuning.Spell.HOMING]:
+		var data: Dictionary = Tuning.SPELLS[_aim_spell]
+		var max_dist := float(data.get("range", 280.0)) * Tuning.AIM_ASSIST_RANGE
+		dir = assist_direction(input.own_position, dir, input.enemy_positions, deg_to_rad(Tuning.AIM_ASSIST_ANGLE), max_dist)
+	return dir
+
+
+## 모바일 조준 보정: 손가락으로 끈 방향(dir)에서 max_angle 안, max_dist 안에 있는 적 중 가장 각도가 가까운 적 쪽으로.
+## 없으면 dir 그대로. 폰은 마우스보다 조준이 거칠어서 PC와 같은 방에서 붙어도 덜 불리하게
+static func assist_direction(me: Vector2, dir: Vector2, enemies: Array, max_angle: float, max_dist: float) -> Vector2:
+	var best := dir
+	var best_angle := max_angle
+	for e: Vector2 in enemies:
+		var to := e - me
+		if to.length() < 1.0 or to.length() > max_dist:
+			continue
+		var a := absf(dir.angle_to(to))
+		if a <= best_angle:
+			best_angle = a
+			best = to.normalized()
+	return best
 
 
 ## 화면 방향 → 월드 방향 (3D 카메라가 기울어져 있어도 맞도록 화면 → 월드 변환을 거친다)
