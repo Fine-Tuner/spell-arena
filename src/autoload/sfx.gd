@@ -51,9 +51,10 @@ func _ready() -> void:
 		add_child(p)
 		_players.append(p)
 	# 모든 버튼에 클릭 소리를 자동으로 붙인다
+	# (버튼을 다른 부모로 옮기면 node_added가 다시 와서, 이미 연결됐으면 건너뛴다)
 	get_tree().node_added.connect(func(node: Node) -> void:
-		if node is BaseButton:
-			(node as BaseButton).pressed.connect(play.bind("click", -4.0, 1.0)))
+		if node is BaseButton and not (node as BaseButton).pressed.is_connected(_click):
+			(node as BaseButton).pressed.connect(_click))
 
 
 ## 종료할 때 재생 중인 소리를 정리 (안 하면 종료 로그에 "리소스 누수" 경고가 뜬다)
@@ -61,6 +62,10 @@ func _exit_tree() -> void:
 	for p in _players:
 		p.stop()
 		p.stream = null
+
+
+func _click() -> void:
+	play("click", -4.0, 1.0)
 
 
 func play(sound: String, volume_db: float = 0.0, pitch: float = 1.0) -> void:
