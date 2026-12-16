@@ -271,3 +271,35 @@ static func draw_platform_icon(ci: CanvasItem, platform: int, center: Vector2, c
 		_:
 			ci.draw_rect(Rect2(c + Vector2(-4, -3), Vector2(9, 6)), color, false, 1.0)
 			ci.draw_rect(Rect2(c + Vector2(-1, 3), Vector2(3, 1)), color)
+
+
+# ── UI 패널·버튼 (M14: 화면 정리) ──
+## 모든 HUD 패널이 같은 모양: 반투명 어두운 판 + 1픽셀 옅은 테두리 + 살짝 둥근 모서리
+const PANEL_BG := Color(0.07, 0.06, 0.1, 0.82)
+const PANEL_BORDER := Color(1, 1, 1, 0.14)
+const ACCENT := Color("#ffd84d")        ## 강조(내 이름·시작 버튼·골드)
+const TEXT_DIM := Color(1, 1, 1, 0.62)
+
+
+static func panel_style(alpha: float = 0.82, margin: int = 6) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(PANEL_BG, alpha)
+	s.border_color = PANEL_BORDER
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(3)
+	s.set_content_margin_all(margin)
+	return s
+
+
+## 눈에 띄어야 하는 버튼 (경기 시작·한 판 더): 노란 판 + 어두운 글자
+static func style_primary(b: Button) -> void:
+	for state: String in ["normal", "hover", "pressed", "disabled", "focus"]:
+		var s := StyleBoxFlat.new()
+		s.bg_color = {"normal": ACCENT, "hover": ACCENT.lightened(0.25), "pressed": ACCENT.darkened(0.2),
+			"disabled": Color(0.3, 0.3, 0.34), "focus": ACCENT}[state]
+		s.set_corner_radius_all(3)
+		s.set_content_margin_all(4)
+		b.add_theme_stylebox_override(state, s)
+	for c: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(c, Color("#2a1a05"))
+	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.45))

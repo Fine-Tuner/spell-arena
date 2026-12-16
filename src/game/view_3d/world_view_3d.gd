@@ -16,6 +16,8 @@ const CAMERA_PITCH := 42.0         ## 내려다보는 각도 (도). 낮을수록
 const CAMERA_SIZE := 15.0          ## 화면 세로에 보이는 높이 (m). 작을수록 확대. 월드 끝까지 보이게
 const CAMERA_SIZE_MOBILE := 9.5    ## 모바일: 폰 화면이 작아서 1.6배 확대하고, 대신 카메라가 내 캐릭터를 따라간다
 const FOLLOW_SPEED := 8.0          ## 모바일 카메라가 크게 튄 내 캐릭터(점멸·부활)를 따라잡는 빠르기
+const FOLLOW_EXTRA_TOP := 1.3       ## 모바일 카메라가 PC 화면 범위보다 위로 더 갈 수 있는 거리 (m, 위쪽 UI 높이만큼)
+const FOLLOW_EXTRA_BOTTOM := 0.8    ## 아래로 더 갈 수 있는 거리 (m)
 const FOLLOW_SNAP_DISTANCE := 0.4  ## 이보다 가까우면 카메라를 캐릭터에 딱 붙인다 (m)
 const MOTION_MOBILE := 0.45       ## 모바일: 걸을 때 몸·팔 흔들림 배율 (확대된 화면에서 꿈틀거려 보이지 않게)
 const MODEL_SCALE := 1.3           ## 캐릭터를 판정 크기보다 크게 그린다 (작으면 안 읽힌다)
@@ -828,7 +830,9 @@ func _update_follow(players: Dictionary, delta: float) -> void:
 		goal = Vector2(d.x, d.y * cos(pitch) - d.z * sin(pitch))
 	var aspect := float(_viewport.size.x) / maxf(_viewport.size.y, 1.0)
 	var room := (CAMERA_SIZE - _camera.size) * 0.5
-	goal = goal.clamp(Vector2(-room * aspect, -room), Vector2(room * aspect, room))
+	# 위·아래로는 조금 더 갈 수 있게: 화면 위(라운드 알약·점수판)·아래(체력바·버튼)에 UI가 있어서
+	# 아레나 끝에 선 내 캐릭터가 UI 밑에 숨지 않게 한다 (그만큼 바깥 용암이 더 보일 뿐)
+	goal = goal.clamp(Vector2(-room * aspect, -room - FOLLOW_EXTRA_BOTTOM), Vector2(room * aspect, room + FOLLOW_EXTRA_TOP))
 	_follow_goal = goal
 	# 평소에는 딱 붙어서 따라간다 (따라오는 거리가 프레임마다 달라지면 캐릭터가 화면에서 1픽셀씩 떤다).
 	# 점멸·부활처럼 크게 튈 때만 부드럽게 따라간다.

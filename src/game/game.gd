@@ -113,6 +113,15 @@ func _ready() -> void:
 			_sim.phase_time = 60.0
 			_sim.players[multiplayer.get_unique_id()].gold = 30
 			_sim._deal_offers()
+		if DevArgs.has("result-test"):  # 화면 확인용: 바로 경기 결과 화면으로
+			_sim.start_match()
+			var ids := _sim.players.keys()
+			for i in ids.size():
+				_sim.players[ids[i]].score = maxi(0, Tuning.WIN_ROUNDS - i)
+			_sim.match_winner = ids[0]
+			_sim.phase = Tuning.Phase.MATCH_END
+			_sim.phase_time = 60.0
+			_sim.roster_dirty = true
 	else:
 		multiplayer.server_disconnected.connect(_leave.bind("방장과 연결이 끊어졌어요."))
 		Online.room_closed.connect(_leave.bind("방장이 방을 닫았어요."))
@@ -173,6 +182,8 @@ func _process(delta: float) -> void:
 				var jsp: Vector2 = _view.world_to_screen(jp)
 				print("[PROJ] %d %d %.2f %.2f %.1f %.1f %.4f" % [Time.get_ticks_msec(), jid, jp.x, jp.y, jsp.x, jsp.y, float(js[jid]["a"])])
 	_input.observe(frame, me)
+	if "show_tags" in _view:   # 상점·결과 화면에서는 이름표를 숨겨 패널에 집중
+		_view.show_tags = int(frame.get("ph", 0)) not in [Tuning.Phase.SHOP, Tuning.Phase.MATCH_END]
 	_view.render(frame, _roster, me, delta)
 	_hud.render(frame, _roster, me, multiplayer.is_server(), _status_line())
 	_update_music(frame)
@@ -208,6 +219,7 @@ func _setup_touch() -> void:
 	_touch.aim_changed.connect(_view.show_aim)
 	$HudLayer.add_child(_touch)
 	_hud.set_mobile(true)
+	_touch.blockers = _hud.touch_blockers()
 	if _view.has_method("set_mobile_camera"):  # 3D 화면만: 폰에서는 확대 + 내 캐릭터 따라가기
 		_view.set_mobile_camera(true)
 	if not OS.has_feature("mobile"):

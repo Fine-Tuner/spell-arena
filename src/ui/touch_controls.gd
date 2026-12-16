@@ -25,6 +25,7 @@ const EDGE_MARGIN := 58.0          ## 화면 오른쪽·아래 끝 ~ 화염구 �
 var input: LocalInput
 var view: Node                     ## world_to_screen / screen_to_world 를 가진 화면
 var enabled := true                ## 움직일 수 있는 단계인가
+var blockers: Array[Control] = []  ## 이 위를 누르면 조이스틱·스킬로 치지 않는다 (대기실 패널 버튼 등. 안 그러면 버튼 누르다 캐릭터가 움직임)
 
 var _stick_finger := -1
 var _stick_origin := Vector2.ZERO
@@ -89,6 +90,10 @@ func _input(event: InputEvent) -> void:
 
 
 func _on_press(finger: int, pos: Vector2) -> void:
+	var global_pos := get_global_transform() * pos
+	for b in blockers:
+		if is_instance_valid(b) and b.is_visible_in_tree() and b.get_global_rect().has_point(global_pos):
+			return
 	var spell := _button_at(pos)
 	if spell >= 0 and _aim_finger == -1:
 		if not _owned.has(spell):

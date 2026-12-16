@@ -24,6 +24,7 @@ class_name DevArgs
 ##   --name=이름          닉네임 지정 (저장 안 함)
 ##   --mobile             모바일 조작으로 실행 (PC에서 터치 UI 테스트)
 ##   --shop-test          (호스트) 바로 상점 단계로 (봇이 1명 이상 있어야 함)
+##   --result-test        (호스트) 바로 경기 결과 화면으로 (봇이 1명 이상 있어야 함)
 ##   --touch-demo         (--mobile과 함께) 가짜 터치로 조이스틱·스킬 조준을 띄움 (스크린샷 확인용)
 ##   --touch-qa           (--mobile과 함께) 경기 시작 후 가짜 터치로 이동 방향·조준 방향·떨림을 재서 출력하고 종료 (--qa-only=move: 이동만). tools/touch_qa.sh
 ##   --view2d             3D 대신 임시 2D 화면으로 (규칙 디버깅용)
