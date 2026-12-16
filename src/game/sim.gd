@@ -37,6 +37,20 @@ var events_enabled := true     ## 보급·운석 (테스트에서 끌 수 있다
 var fight_time := 0.0          ## 이번 전투가 시작되고 지난 시간
 var pickups: Array[Dictionary] = []   ## [{id, pos, kind, fall(떨어지기까지), life}]
 var meteors: Array[Dictionary] = []   ## [{id, pos, t(떨어지기까지)}]
+var clones: Array[Dictionary] = []    ## 그림자 분신 [{id, owner, pos, life}] (주인을 따라 움직이고 같이 쏜다)
+var bonus_augments: Array[int] = []   ## 개발용(--augs=): 경기 시작 때 모두에게 주는 증강
+var forced_buff := -1          ## 개발용(--buff=): 상자 내용 고정
+var hazards_enabled := true    ## 맵 기믹(바람·개구리·무궁화) (테스트에서 끌 수 있다)
+var frogs: Array[Dictionary] = []     ## 독 늪 개구리 [{pos, side, charge(조준 중 남은 시간, -1 = 쉼), target, aim}]
+var wind_state := 0            ## 0 잠잠 · 1 예고 · 2 부는 중
+var wind_dir := Vector2.RIGHT
+var wind_time := 0.0           ## 지금 상태 남은 시간
+var rl_state := 0              ## 무궁화: 0 등 돌림(자유) · 1 돌아보는 중 · 2 지켜봄(걸으면 총)
+var rl_time := 0.0             ## 지금 상태 남은 시간
+var rl_total := 1.0            ## 지금 상태 전체 시간 (외치는 글자 진행 표시용)
+var _frog_timer := Tuning.FROG_FIRST
+var _frog_next := 0
+var _duel_announced := false
 var _supply_timer := Tuning.SUPPLY_FIRST
 var _meteor_timer := 0.0
 var _next_event_id := 1
@@ -108,6 +122,10 @@ func start_match() -> bool:
 		p.score = 0
 		p.gold = Tuning.GOLD_START
 		p.reset_spells()
+		for a in bonus_augments:
+			p.augments[a] = true
+		if not bonus_augments.is_empty():   # 증강 확인용: 스킬도 전부
+			p.give_all_spells()
 	round_number = 0
 	match_winner = 0
 	roster_dirty = true
@@ -135,6 +153,166 @@ func buy(id: int, spell: int, branch: int = 0) -> bool:
 	roster_dirty = true
 	_emit("buy", {"id": id, "spell": spell, "level": level + 1, "branch": p.branches.get(spell, 0)})
 	return true
+
+
+## 카드 사기 (상점의 index번째 카드). 산 자리엔 새 카드가 나온다
+func buy_card(id: int, index: int) -> bool:
+	var p: PlayerState = players.get(id)
+	if p == null or phase != Phase.SHOP or index < 0 or index >= p.offer.size():
+		return false
+	var card: Dictionary = p.offer[index]
+	if card.is_empty() or int(card["price"]) > p.gold:
+		return false
+	match str(card["k"]):
+		"sp", "up":
+			if not buy(id, int(card["s"]), int(card.get("b", 0))):
+				return false
+		"au":
+			var a := int(card["a"])
+			if p.augments.has(a):
+				return false
+			p.gold -= int(card["price"])
+			p.augments[a] = true
+			_emit("buy", {"id": id, "aug": a, "tier": int(card["tier"])})
+	# 산 카드 자리 + 이제 못 사는 카드(슬롯 가득, 이미 고른 갈래 등)는 새 카드로
+	var pool := _card_pool(p)
+	for i in p.offer.size():
+		if i == index or not _card_in_pool(p.offer[i], pool):
+			p.offer[i] = _draw_card(p, pool, i)
+	roster_dirty = true
+	return true
+
+
+## 카드 새로고침: 상점마다 FREE_REROLLS번 공짜, 그다음 REROLL_COST
+func reroll(id: int) -> bool:
+	var p: PlayerState = players.get(id)
+	if p == null or phase != Phase.SHOP:
+		return false
+	var cost := 0 if p.free_rerolls > 0 else Tuning.REROLL_COST
+	if p.gold < cost:
+		return false
+	p.gold -= cost
+	p.free_rerolls = maxi(0, p.free_rerolls - 1)
+	var old := p.offer.duplicate()
+	p.offer = _make_offer(p, old)
+	roster_dirty = true
+	_emit("reroll", {"id": id})
+	return true
+
+
+## 봇 쇼핑: 살 수 있는 카드 중 점수가 높은 것부터 (프리즘 > 골드 > 실버, 새 스킬 우대)
+func auto_shop(id: int) -> void:
+	var p: PlayerState = players.get(id)
+	if p == null:
+		return
+	var rerolled := 0
+	for step_i in 10:
+		var best := -1
+		var best_score := -1.0
+		for i in p.offer.size():
+			var c: Dictionary = p.offer[i]
+			if c.is_empty() or int(c["price"]) > p.gold:
+				continue
+			var score := float(c["tier"]) * 10.0 + rng.randf() * 6.0
+			if c["k"] == "sp":
+				score += 14.0
+			if score > best_score:
+				best_score = score
+				best = i
+		if best >= 0:
+			buy_card(id, best)
+		elif rerolled < 2 and p.gold >= (0 if p.free_rerolls > 0 else Tuning.REROLL_COST) + Tuning.TIER_PRICE[0]:
+			reroll(id)
+			rerolled += 1
+		else:
+			break
+
+
+func _deal_offers() -> void:
+	for p: PlayerState in players.values():
+		p.free_rerolls = Tuning.FREE_REROLLS
+		p.offer = _make_offer(p)
+	roster_dirty = true
+
+
+## 지금 살 수 있는 카드 전부 [[카드, 비중], ...]
+func _card_pool(p: PlayerState) -> Array:
+	var pool := []
+	for spell: int in Tuning.Spell.values():
+		var level: int = p.spells.get(spell, 0)
+		var price := Tuning.spell_price(spell, level)
+		if price < 0:
+			continue
+		if level == 0:
+			if p.spells.size() < Tuning.MAX_SPELL_SLOTS:
+				pool.append([{"k": "sp", "s": spell, "b": 0, "tier": 1, "price": price}, Tuning.CARD_SPELL_WEIGHT])
+		elif level == 1:
+			for b in [1, 2]:
+				pool.append([{"k": "up", "s": spell, "b": b, "tier": 0, "price": price}, Tuning.CARD_UPGRADE_WEIGHT])
+		else:
+			pool.append([{"k": "up", "s": spell, "b": int(p.branches.get(spell, 1)), "tier": 0, "price": price}, Tuning.CARD_UPGRADE_WEIGHT])
+	for a: int in Tuning.AUGMENTS:
+		var data: Dictionary = Tuning.AUGMENTS[a]
+		if p.augments.has(a) or (int(data["needs"]) >= 0 and not p.spells.has(int(data["needs"]))):
+			continue
+		var tier := int(data["tier"])
+		pool.append([{"k": "au", "a": a, "tier": tier, "price": Tuning.TIER_PRICE[tier]}, Tuning.TIER_WEIGHT[tier]])
+	return pool
+
+
+static func _same_card(a: Dictionary, b: Dictionary) -> bool:
+	if a.is_empty() or b.is_empty() or a["k"] != b["k"]:
+		return false
+	if a["k"] == "au":
+		return int(a["a"]) == int(b["a"])
+	return int(a["s"]) == int(b["s"]) and int(a.get("b", 0)) == int(b.get("b", 0))
+
+
+static func _card_in_pool(card: Dictionary, pool: Array) -> bool:
+	for entry: Array in pool:
+		if _same_card(card, entry[0]):
+			return true
+	return false
+
+
+## 카드 3장 뽑기 (서로 다르게). avoid: 되도록 피할 카드 (새로고침 전 카드)
+func _make_offer(p: PlayerState, avoid: Array = []) -> Array:
+	p.offer = []
+	var pool := _card_pool(p)
+	var fresh := pool.filter(func(e: Array) -> bool:
+		for c: Dictionary in avoid:
+			if _same_card(c, e[0]):
+				return false
+		return true)
+	var out := []
+	for i in Tuning.OFFER_SIZE:
+		p.offer = out
+		var card := _draw_card(p, fresh if fresh.size() >= Tuning.OFFER_SIZE else pool, -1)
+		out.append(card)
+	return out
+
+
+## pool에서 비중대로 한 장 (지금 진열된 다른 카드와 겹치지 않게). 없으면 빈 카드
+func _draw_card(p: PlayerState, pool: Array, replacing: int) -> Dictionary:
+	var choices := []
+	var total := 0
+	for entry: Array in pool:
+		var dup := false
+		for i in p.offer.size():
+			if i != replacing and _same_card(p.offer[i], entry[0]):
+				dup = true
+				break
+		if not dup:
+			choices.append(entry)
+			total += int(entry[1])
+	if total <= 0:
+		return {}
+	var roll := rng.randi() % total
+	for entry: Array in choices:
+		roll -= int(entry[1])
+		if roll < 0:
+			return (entry[0] as Dictionary).duplicate()
+	return (choices[0][0] as Dictionary).duplicate()
 
 
 ## 데미지가 들어가는 단계인가 (대기실에서는 넉백만 있고 데미지는 없다)
@@ -193,6 +371,7 @@ func _update_phase(dt: float) -> void:
 				_emit("match_end", {"winner": match_winner})
 			else:
 				_set_phase(Phase.SHOP, Tuning.SHOP_TIME)
+				_deal_offers()
 		Phase.SHOP:
 			_begin_round()
 		Phase.MATCH_END:
@@ -213,6 +392,9 @@ func _begin_round() -> void:
 	var list := _players_by_slot()
 	for i in list.size():
 		list[i].respawn(_spawn_point(i, list.size()))
+		if list[i].has_aug(Tuning.Aug.GIANT_START):   # 거인의 시작: 카운트다운 + 5초 동안 초인
+			list[i].buff = Tuning.Buff.GIANT
+			list[i].buff_time = Tuning.COUNTDOWN_TIME + Tuning.GIANT_START_TIME
 	_set_phase(Phase.COUNTDOWN, Tuning.COUNTDOWN_TIME)
 	_emit("round_start", {"round": round_number, "arena": arena_kind})
 
@@ -224,6 +406,8 @@ func _return_to_warmup() -> void:
 	for p: PlayerState in players.values():
 		p.respawn(_spawn_point(p.slot, Tuning.MAX_PLAYERS))
 		p.give_all_spells()
+		p.augments.clear()
+		p.offer.clear()
 	roster_dirty = true
 
 
@@ -234,7 +418,20 @@ func _reset_arena() -> void:
 	projectiles.clear()
 	pickups.clear()
 	meteors.clear()
+	clones.clear()
 	fight_time = 0.0
+	_duel_announced = false
+	wind_state = 0
+	wind_time = Tuning.WIND_FIRST
+	rl_state = 0
+	rl_time = rng.randf_range(Tuning.RL_GREEN.x, Tuning.RL_GREEN.y)
+	rl_total = rl_time
+	_frog_timer = Tuning.FROG_FIRST
+	for f in frogs:
+		f["charge"] = -1.0
+		f["pos"] = _frog_home(int(f["side"]))
+	for p: PlayerState in players.values():
+		p.wind = Vector2.ZERO
 	_supply_timer = Tuning.SUPPLY_FIRST
 	_meteor_timer = 0.0
 
@@ -257,12 +454,20 @@ func _set_arena(kind: int) -> void:
 	terrain = Terrain.make(kind, pools)
 	for p: PlayerState in players.values():
 		p.terrain = terrain
+	frogs.clear()
+	if kind == Tuning.Arena.SLIME:
+		for side in [-1, 1]:
+			frogs.append({"side": side, "pos": _frog_home(side), "charge": -1.0, "target": 0, "aim": Vector2.ZERO})
+
+
+## 개구리 자리: 아레나 왼쪽·오른쪽 가장자리 바깥 (아레나가 줄면 같이 다가온다)
+func _frog_home(side: int) -> Vector2:
+	return Tuning.ARENA_CENTER + Vector2(side * (arena_target + Tuning.FROG_DISTANCE), 0)
 
 
 ## 플레이어끼리 겹치지 않게 살짝 밀어낸다
 func _separate_players() -> void:
 	var list := players.values()
-	var min_dist := Tuning.PLAYER_RADIUS * 2.0
 	for i in list.size():
 		var a: PlayerState = list[i]
 		if not a.alive:
@@ -271,6 +476,7 @@ func _separate_players() -> void:
 			var b: PlayerState = list[j]
 			if not b.alive:
 				continue
+			var min_dist := a.radius() + b.radius()
 			var d := b.position - a.position
 			var dist := d.length()
 			if dist < min_dist and dist > 0.001:
@@ -301,7 +507,8 @@ func _update_lava(dt: float) -> void:
 			if arena_kind == Tuning.Arena.ABYSS:
 				p.hp = 0.0   # 낭떠러지: 떨어지면 바로 탈락
 			else:
-				p.hp = maxf(0.0, p.hp - Tuning.LAVA_DPS * dt)
+				var dps := Tuning.LAVA_DPS * (Tuning.LAVA_BOOTS_MULT if p.has_aug(Tuning.Aug.LAVA_BOOTS) else 1.0)
+				p.hp = maxf(0.0, p.hp - dps * dt)
 
 
 func _check_deaths() -> void:
@@ -311,15 +518,53 @@ func _check_deaths() -> void:
 
 
 func _kill(p: PlayerState) -> void:
+	# 불사조 깃털: 라운드마다 한 번, 쓰러지면 가운데에서 다시 일어난다
+	if p.has_aug(Tuning.Aug.PHOENIX) and not p.phoenix_used and phase == Phase.FIGHT:
+		var from := p.position
+		p.phoenix_used = true
+		p.position = Tuning.ARENA_CENTER
+		p.hp = Tuning.PHOENIX_HP
+		p.knock_velocity = Vector2.ZERO
+		p.walk_velocity = Vector2.ZERO
+		p.shield_time = maxf(p.shield_time, 0.8)
+		p.in_lava = false
+		p.warp += 1
+		p.cancel_move_order()
+		if p.buff == Tuning.Buff.BOMB:
+			p.buff = Tuning.Buff.NONE
+		_emit("phoenix", {"id": p.id, "from": from, "pos": p.position})
+		return
 	p.alive = false
 	p.knock_velocity = Vector2.ZERO
+	p.wind = Vector2.ZERO
 	p.death_order = _deaths
+	var first := _deaths == 0 and phase == Phase.FIGHT
 	_deaths += 1
 	var killer := p.last_hitter
+	var multi := 0
+	var streak := 0
 	if killer != 0 and killer != p.id and players.has(killer):
-		players[killer].gold += Tuning.GOLD_KILL
+		var k: PlayerState = players[killer]
+		k.gold += Tuning.GOLD_KILL
+		k.round_kills += 1
+		k.multi_kills = k.multi_kills + 1 if fight_time - k.last_kill_time <= Tuning.MULTI_KILL_WINDOW else 1
+		k.last_kill_time = fight_time
+		multi = k.multi_kills
+		streak = k.round_kills
+		if k.has_aug(Tuning.Aug.FRENZY) and k.alive:   # 광란: 회복 + 잠깐 빨라짐
+			k.hp = minf(Tuning.PLAYER_MAX_HP, k.hp + Tuning.FRENZY_HEAL)
+			k.frenzy_time = Tuning.FRENZY_TIME
 		roster_dirty = true
-	_emit("death", {"id": p.id, "by": killer, "pos": p.position, "lava": p.in_lava, "fall": p.in_lava and arena_kind == Tuning.Arena.ABYSS})
+	else:
+		first = false
+	_emit("death", {"id": p.id, "by": killer, "pos": p.position, "lava": p.in_lava, "fall": p.in_lava and arena_kind == Tuning.Arena.ABYSS,
+		"multi": multi, "streak": streak, "first": first})
+	# 둘만 남으면 "결투!" (3명 이상으로 시작한 판에서만)
+	if phase == Phase.FIGHT and not _duel_announced and players.size() > 2:
+		var left := players.values().filter(func(o: PlayerState) -> bool: return o.alive)
+		if left.size() == 2:
+			_duel_announced = true
+			_emit("duel", {"a": left[0].id, "b": left[1].id})
 
 
 func _check_round_end() -> void:
@@ -364,21 +609,68 @@ func _try_cast(p: PlayerState, spell: int) -> void:
 	var dir := aim.normalized() if aim.length() > 0.5 else Vector2.from_angle(p.facing)
 	p.facing = dir.angle()
 	p.cast_time = Tuning.CAST_ANIM_TIME
-	p.cooldowns[spell] = Tuning.spell_cooldown(spell, level, branch)
+	p.cooldowns[spell] = Tuning.spell_cooldown(spell, level, branch) * (Tuning.TIME_WARP_CD if p.has_aug(Tuning.Aug.TIME_WARP) else 1.0)
 	_emit("cast", {"id": p.id, "spell": spell, "pos": p.position, "dir": dir})
+	# 그림자 분신: 화염구·유도탄은 분신들도 같은 방향으로 쏜다 (약하게)
+	if spell in [Tuning.Spell.FIREBALL, Tuning.Spell.HOMING]:
+		for c in clones:
+			if c["owner"] == p.id:
+				var cp := _spawn_projectile(p, spell, level, dir, branch)
+				cp.position = (c["pos"] as Vector2) + dir * (Tuning.PLAYER_RADIUS + cp.radius + 1.0)
+				cp.damage *= Tuning.CLONE_POWER
+				cp.knockback *= Tuning.CLONE_POWER
+				if spell == Tuning.Spell.HOMING:
+					cp.turn_rate = Tuning.spell_stat(spell, "turn_rate", level, branch)
+					cp.homing_target = _nearest_enemy(p.id, p.input.cast_aim)
 	match spell:
 		Tuning.Spell.FIREBALL:
-			_spawn_projectile(p, spell, level, dir, branch)
+			var shots := [[0.0, 1.0]]
+			if p.has_aug(Tuning.Aug.TRIPLE):   # 삼연발: 양옆으로 약한 화염구 2발 더
+				shots += [[-Tuning.TRIPLE_ANGLE, Tuning.TRIPLE_SIDE_POWER], [Tuning.TRIPLE_ANGLE, Tuning.TRIPLE_SIDE_POWER]]
+			for shot: Array in shots:
+				var fb := _spawn_projectile(p, spell, level, dir.rotated(shot[0]), branch)
+				fb.damage *= shot[1]
+				fb.knockback *= shot[1]
+				fb.blast = p.has_aug(Tuning.Aug.FIRE_BLAST)
+				fb.pierce = p.has_aug(Tuning.Aug.PIERCE)
 		Tuning.Spell.HOMING:
-			var proj := _spawn_projectile(p, spell, level, dir, branch)
-			proj.turn_rate = Tuning.spell_stat(spell, "turn_rate", level, branch)
-			proj.homing_target = _nearest_enemy(p.id, p.input.cast_aim)
+			var angles := [-Tuning.TWIN_HOMING_ANGLE, Tuning.TWIN_HOMING_ANGLE] if p.has_aug(Tuning.Aug.TWIN_HOMING) else [0.0]
+			for a: float in angles:
+				var proj := _spawn_projectile(p, spell, level, dir.rotated(a), branch)
+				proj.turn_rate = Tuning.spell_stat(spell, "turn_rate", level, branch)
+				proj.homing_target = _nearest_enemy(p.id, p.input.cast_aim)
+				if angles.size() > 1:
+					proj.damage *= 0.85
+					proj.knockback *= 0.85
 		Tuning.Spell.LIGHTNING:
 			_cast_lightning(p, level, dir, branch)
 		Tuning.Spell.REFLECT:
 			p.shield_time = Tuning.spell_stat(spell, "duration", level, branch)
+			if p.has_aug(Tuning.Aug.SPIKE_SHIELD):   # 가시 반사막: 켜는 순간 주변을 튕겨낸다
+				_nova(p, p.position, Tuning.SPIKE_RADIUS, Tuning.SPIKE_KNOCK, 0.0, Tuning.Spell.REFLECT)
 		Tuning.Spell.BLINK:
 			_blink(p, level, dir, branch)
+			if p.has_aug(Tuning.Aug.BLINK_NOVA):   # 착지 충격파
+				_nova(p, p.position, Tuning.BLINK_NOVA_RADIUS, Tuning.BLINK_NOVA_KNOCK, Tuning.BLINK_NOVA_DAMAGE, Tuning.Spell.BLINK)
+
+
+## 둥근 충격파: owner를 뺀 반지름 안의 사람을 바깥으로 민다 (반사막·보호막은 막는다). exclude = 이미 맞은 사람
+func _nova(owner: PlayerState, pos: Vector2, radius: float, knock: float, damage: float, spell: int, exclude: int = 0) -> void:
+	var owner_id := owner.id if owner else 0
+	_emit("nova", {"id": owner_id, "pos": pos, "r": radius, "spell": spell})
+	for v: PlayerState in players.values():
+		if not v.alive or v.id == owner_id or v.id == exclude:
+			continue
+		var d := v.position - pos
+		var dist := d.length()
+		if dist > radius + v.radius():
+			continue
+		if v.shield_time > 0.0:
+			_emit("reflect", {"id": v.id, "pos": v.position})
+			continue
+		var dir := d / dist if dist > 0.5 else Vector2.from_angle(rng.randf() * TAU)
+		var k := knock * (1.0 - 0.35 * clampf(dist / radius, 0.0, 1.0))
+		_hit(v, owner_id, dir, damage, k, spell)
 
 
 ## 번개: 즉시 판정되는 직선. 가장 먼저 닿는 한 명만 맞는다. 반사막은 번개를 막는다.
@@ -391,7 +683,7 @@ func _cast_lightning(p: PlayerState, level: int, dir: Vector2, branch: int = 0) 
 	for other: PlayerState in players.values():
 		if other == p or not other.alive:
 			continue
-		var t := Geometry2D.segment_intersects_circle(from, to, other.position, Tuning.PLAYER_RADIUS + 2.0)
+		var t := Geometry2D.segment_intersects_circle(from, to, other.position, other.radius() + 2.0)
 		if t >= 0.0 and t < best:
 			best = t
 			victim = other
@@ -402,6 +694,25 @@ func _cast_lightning(p: PlayerState, level: int, dir: Vector2, branch: int = 0) 
 		else:
 			_hit(victim, p.id, dir, Tuning.spell_stat(s, "damage", level, branch), Tuning.spell_stat(s, "knockback", level, branch), s)
 	_emit("lightning", {"id": p.id, "from": from, "to": to, "hit": victim != null})
+	# 연쇄 번개: 맞은 사람 근처의 다른 적에게 한 번 더 튄다
+	if victim and victim.shield_time <= 0.0 and p.has_aug(Tuning.Aug.CHAIN):
+		var next: PlayerState = null
+		var near := Tuning.CHAIN_RANGE
+		for other: PlayerState in players.values():
+			if other == p or other == victim or not other.alive:
+				continue
+			var d := other.position.distance_to(victim.position)
+			if d < near:
+				near = d
+				next = other
+		if next:
+			var cdir := (next.position - victim.position).normalized()
+			_emit("lightning", {"id": p.id, "from": victim.position, "to": next.position, "hit": true, "chain": true})
+			if next.shield_time > 0.0:
+				_emit("reflect", {"id": next.id, "pos": next.position})
+			else:
+				_hit(next, p.id, cdir, Tuning.spell_stat(s, "damage", level, branch) * Tuning.CHAIN_POWER,
+					Tuning.spell_stat(s, "knockback", level, branch) * Tuning.CHAIN_POWER, s)
 
 
 ## 점멸: 조준 지점 쪽으로 순간이동 (최대 사거리까지). 넉백 관성은 그대로 남는다.
@@ -459,6 +770,8 @@ func _update_projectiles(dt: float) -> void:
 		if proj.life <= 0.0 or not Rect2(Vector2.ZERO, Tuning.WORLD_SIZE).grow(20.0).has_point(proj.position):
 			proj.dead = true
 			_emit("fizzle", {"pos": proj.position, "spell": proj.kind})
+			if proj.blast and proj.life <= 0.0:
+				_nova(players.get(proj.owner), proj.position, Tuning.FIRE_BLAST_RADIUS, Tuning.FIRE_BLAST_KNOCK, Tuning.FIRE_BLAST_DAMAGE, Tuning.Spell.FIREBALL)
 
 	# 2) 투사체끼리 부딪히면 둘 다 소멸 (같은 사람이 쏜 건 통과)
 	for i in projectiles.size():
@@ -475,18 +788,39 @@ func _update_projectiles(dt: float) -> void:
 				_emit("clash", {"pos": (a.position + b.position) * 0.5})
 				break
 
-	# 3) 플레이어 명중
+	# 3) 다른 사람이 쏜 투사체가 분신에 맞으면 분신이 펑 (투사체도 사라짐)
+	for proj in projectiles:
+		if proj.dead:
+			continue
+		for c in clones:
+			if c.get("dead", false) or c["owner"] == proj.owner:
+				continue
+			if proj.position.distance_to(c["pos"]) < proj.radius + Tuning.PLAYER_RADIUS:
+				c["dead"] = true
+				proj.dead = true
+				_emit("clone_pop", {"pos": c["pos"], "owner": c["owner"]})
+				break
+	clones = clones.filter(func(c: Dictionary) -> bool: return not c.get("dead", false))
+
+	# 4) 플레이어 명중
 	for proj in projectiles:
 		if proj.dead:
 			continue
 		for p: PlayerState in players.values():
-			if not p.alive or p.id == proj.owner:
+			if not p.alive or p.id == proj.owner or p.id in proj.hit_ids:
 				continue
-			if proj.position.distance_to(p.position) < proj.radius + Tuning.PLAYER_RADIUS:
+			if proj.position.distance_to(p.position) < proj.radius + p.radius():
 				if p.shield_time > 0.0:
 					_reflect(proj, p)
 				else:
 					_hit(p, proj.owner, proj.velocity.normalized(), proj.damage, proj.knockback, proj.kind)
+					if proj.blast:
+						_nova(players.get(proj.owner), proj.position, Tuning.FIRE_BLAST_RADIUS, Tuning.FIRE_BLAST_KNOCK, Tuning.FIRE_BLAST_DAMAGE, Tuning.Spell.FIREBALL, p.id)
+					if proj.pierce:   # 관통: 계속 날아간다 (조금 약해짐)
+						proj.hit_ids.append(p.id)
+						proj.damage *= Tuning.PIERCE_POWER
+						proj.knockback *= Tuning.PIERCE_POWER
+						continue
 					proj.dead = true
 				break
 
@@ -511,7 +845,15 @@ func _update_events(dt: float) -> void:
 	if phase != Phase.FIGHT:
 		return
 	fight_time += dt
+	_update_clones(dt)
+	_update_bombs()
+	_update_augments(dt)
+	if hazards_enabled:
+		_update_wind(dt)
+		_update_frogs(dt)
+		_update_redlight(dt)
 	if not events_enabled:
+		_tick_meteors(dt)   # 소환한 운석은 보급·운석비를 꺼도 떨어진다
 		return
 	# 보급: 그림자(예고) → 떨어짐 → 줍기 / 아레나 밖·시간 지나면 사라짐
 	_supply_timer -= dt
@@ -530,7 +872,7 @@ func _update_events(dt: float) -> void:
 			pk["dead"] = true
 			continue
 		for p: PlayerState in players.values():
-			if p.alive and p.position.distance_to(pos) < Tuning.SUPPLY_PICK_RADIUS + Tuning.PLAYER_RADIUS:
+			if p.alive and p.position.distance_to(pos) < Tuning.SUPPLY_PICK_RADIUS + p.radius():
 				_give_buff(p, pk["kind"])
 				pk["dead"] = true
 				break
@@ -542,29 +884,302 @@ func _update_events(dt: float) -> void:
 			_meteor_timer = Tuning.METEOR_INTERVAL
 			for i in Tuning.METEOR_COUNT:
 				_spawn_meteor()
+	_tick_meteors(dt)
+
+
+func _tick_meteors(dt: float) -> void:
 	for m in meteors:
 		m["t"] -= dt
 		if m["t"] <= 0.0:
-			_meteor_impact(m["pos"])
+			_meteor_impact(m["pos"], int(m.get("o", 0)))
 			m["dead"] = true
 	meteors = meteors.filter(func(m: Dictionary) -> bool: return not m.get("dead", false))
+
+
+# ─────────────────────────── 증강 (매 틱) ───────────────────────────
+
+## 화염 구슬 위치 (주인 기준, 틱으로 정해지는 각도라 화면에서도 같은 자리에 그릴 수 있다)
+static func orb_positions(owner_pos: Vector2, tick_no: float) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	var base := tick_no / Tuning.TICK_RATE * Tuning.ORB_SPEED
+	for i in Tuning.ORB_COUNT:
+		out.append(owner_pos + Vector2.from_angle(base + TAU * i / Tuning.ORB_COUNT) * Tuning.ORB_DISTANCE)
+	return out
+
+
+func _update_augments(dt: float) -> void:
+	for p: PlayerState in players.values():
+		if not p.alive:
+			continue
+		if p.has_aug(Tuning.Aug.ORBS):
+			for orb in orb_positions(p.position, tick):
+				for v: PlayerState in players.values():
+					if v == p or not v.alive or p.orb_hit_cd.has(v.id):
+						continue
+					if orb.distance_to(v.position) < Tuning.ORB_RADIUS + v.radius():
+						p.orb_hit_cd[v.id] = Tuning.ORB_HIT_COOLDOWN
+						if v.shield_time > 0.0:
+							_emit("reflect", {"id": v.id, "pos": orb})
+							continue
+						var dir := (v.position - p.position).normalized()
+						_hit(v, p.id, dir if dir != Vector2.ZERO else Vector2.RIGHT, Tuning.ORB_DAMAGE, Tuning.ORB_KNOCK, Tuning.Spell.FIREBALL)
+		if p.has_aug(Tuning.Aug.METEOR_CALL):
+			p.meteor_call_timer -= dt
+			if p.meteor_call_timer <= 0.0:
+				p.meteor_call_timer = Tuning.METEOR_CALL_INTERVAL
+				var target: PlayerState = players.get(_nearest_enemy(p.id, p.position))
+				if target:
+					# 움직이는 쪽을 조금 앞질러 노린다 (가만히 있으면 그 자리)
+					var lead := (target.walk_velocity + target.knock_velocity * 0.3) * Tuning.METEOR_WARN * 0.6
+					meteors.append({"id": _next_event_id, "pos": target.position + lead, "t": Tuning.METEOR_WARN, "o": p.id})
+					_next_event_id += 1
+					_emit("meteor_call", {"id": p.id, "target": target.id, "pos": target.position})
+
+
+# ─────────────────────────── 맵 기믹 ───────────────────────────
+
+## 빙판 바람: 잠잠 → 예고(방향 표시) → 한쪽으로 떠밀림
+func _update_wind(dt: float) -> void:
+	if arena_kind != Tuning.Arena.ICE:
+		return
+	wind_time -= dt
+	if wind_time <= 0.0:
+		match wind_state:
+			0:
+				wind_state = 1
+				wind_time = Tuning.WIND_WARN
+				wind_dir = Vector2.from_angle(rng.randf() * TAU)
+				_emit("wind_warn", {"dir": wind_dir})
+			1:
+				wind_state = 2
+				wind_time = Tuning.WIND_TIME
+				_emit("wind", {"dir": wind_dir})
+			_:
+				wind_state = 0
+				wind_time = Tuning.WIND_INTERVAL
+	var w := wind_dir * Tuning.WIND_SPEED if wind_state == 2 else Vector2.ZERO
+	for p: PlayerState in players.values():
+		p.wind = w if p.alive else Vector2.ZERO
+
+
+## 독개구리: 번갈아 가며 한 명을 노리고(볼이 부풂) → 독 덩어리를 뱉는다
+func _update_frogs(dt: float) -> void:
+	if frogs.is_empty():
+		return
+	for f in frogs:
+		var home := _frog_home(int(f["side"]))
+		f["pos"] = (f["pos"] as Vector2).move_toward(home, 40.0 * dt)
+		if f["charge"] < 0.0:
+			continue
+		var target: PlayerState = players.get(int(f["target"]))
+		if target and target.alive and f["charge"] > 0.2:   # 마지막 0.2초는 조준 고정 (피할 틈)
+			f["aim"] = target.position
+		f["charge"] -= dt
+		if f["charge"] <= 0.0:
+			f["charge"] = -1.0
+			_frog_spit(f)
+	_frog_timer -= dt
+	if _frog_timer <= 0.0:
+		_frog_timer = Tuning.FROG_INTERVAL
+		var f: Dictionary = frogs[_frog_next % frogs.size()]
+		_frog_next += 1
+		var alive: Array = players.values().filter(func(p: PlayerState) -> bool: return p.alive)
+		if not alive.is_empty() and f["charge"] < 0.0:
+			var target: PlayerState = alive[rng.randi() % alive.size()]
+			f["target"] = target.id
+			f["aim"] = target.position
+			f["charge"] = Tuning.FROG_CHARGE
+			_emit("frog_charge", {"side": f["side"], "pos": f["pos"], "target": target.id})
+
+
+func _frog_spit(f: Dictionary) -> void:
+	var from: Vector2 = f["pos"]
+	var dir := ((f["aim"] as Vector2) - from).normalized()
+	if dir == Vector2.ZERO:
+		dir = Vector2(-int(f["side"]), 0)
+	var proj := Projectile.new()
+	proj.id = _next_projectile_id
+	_next_projectile_id += 1
+	proj.owner = 0
+	proj.kind = Tuning.FROG_KIND
+	proj.radius = Tuning.FROG_SPIT_RADIUS
+	proj.position = from + dir * 10.0
+	proj.velocity = dir * Tuning.FROG_SPIT_SPEED
+	proj.damage = Tuning.FROG_DAMAGE
+	proj.knockback = Tuning.FROG_KNOCK
+	proj.life = Tuning.FROG_SPIT_RANGE / Tuning.FROG_SPIT_SPEED
+	projectiles.append(proj)
+	_emit("frog_spit", {"side": f["side"], "pos": from, "dir": dir})
+
+
+## 무궁화 꽃이 피었습니다: 등 돌림(자유) → 돌아보는 중 → 지켜봄(걸으면 총)
+func _update_redlight(dt: float) -> void:
+	if arena_kind != Tuning.Arena.REDLIGHT:
+		return
+	rl_time -= dt
+	if rl_time <= 0.0:
+		match rl_state:
+			0:
+				rl_state = 1
+				rl_time = Tuning.RL_TURN
+				_emit("rl_turn")
+			1:
+				rl_state = 2
+				rl_time = Tuning.RL_RED
+				_emit("rl_red")
+			_:
+				rl_state = 0
+				rl_time = rng.randf_range(Tuning.RL_GREEN.x, Tuning.RL_GREEN.y)
+				_emit("rl_green")
+		rl_total = rl_time
+	if rl_state != 2 or Tuning.RL_RED - rl_time < Tuning.RL_GRACE:
+		return
+	for p: PlayerState in players.values():
+		if not p.alive or p.rl_shot_cd > 0.0 or p.walk_velocity.length() < Tuning.RL_MOVE_SPEED:
+			continue
+		p.rl_shot_cd = Tuning.RL_SHOT_COOLDOWN
+		var dir := (p.position - Tuning.RL_TAGGER).normalized()
+		if p.shield_time > 0.0:
+			_emit("rl_shot", {"id": p.id, "from": Tuning.RL_TAGGER, "to": p.position, "blocked": true})
+			_emit("reflect", {"id": p.id, "pos": p.position})
+			continue
+		_emit("rl_shot", {"id": p.id, "from": Tuning.RL_TAGGER, "to": p.position, "blocked": false})
+		p.stuck_time = Tuning.RL_SHOT_STUN
+		p.walk_velocity = Vector2.ZERO
+		_hit(p, 0, dir, Tuning.RL_SHOT_DAMAGE, Tuning.RL_SHOT_KNOCK, -1)
 
 
 func _drop_supply() -> void:
 	var a := rng.randf() * TAU
 	var pos := Tuning.ARENA_CENTER + Vector2.from_angle(a) * rng.randf_range(0.0, 0.7) * arena_radius
-	var kind: int = [Tuning.Buff.GIANT, Tuning.Buff.HASTE, Tuning.Buff.SHIELD][rng.randi() % 3]
+	var kind := _random_buff()
 	pickups.append({"id": _next_event_id, "pos": pos, "kind": kind, "fall": Tuning.SUPPLY_FALL, "life": Tuning.SUPPLY_LIFE})
 	_next_event_id += 1
 	_emit("supply", {"pos": pos, "kind": kind})
 
 
+## 신비 상자 내용 뽑기 (BUFF_WEIGHTS 비율)
+func _random_buff() -> int:
+	if forced_buff >= 0:
+		return forced_buff
+	var total := 0
+	for w: int in Tuning.BUFF_WEIGHTS.values():
+		total += w
+	var roll := rng.randi() % total
+	for kind: int in Tuning.BUFF_WEIGHTS:
+		roll -= Tuning.BUFF_WEIGHTS[kind]
+		if roll < 0:
+			return kind
+	return Tuning.Buff.GIANT
+
+
+const BAD_BUFFS := [Tuning.Buff.BLOAT, Tuning.Buff.TINY, Tuning.Buff.REVERSE, Tuning.Buff.BANANA, Tuning.Buff.BOMB, Tuning.Buff.DUD]
+
+
 func _give_buff(p: PlayerState, kind: int) -> void:
-	if kind == Tuning.Buff.SHIELD:
-		p.shield_time = maxf(p.shield_time, Tuning.SHIELD_TIME)
+	var lucky := false
+	if p.has_aug(Tuning.Aug.LUCKY) and kind in BAD_BUFFS:   # 행운의 손: 나쁜 게 나오면 좋은 걸로 바꾼다
+		var good := [Tuning.Buff.GIANT, Tuning.Buff.HASTE, Tuning.Buff.SHIELD, Tuning.Buff.CLONES]
+		kind = good[rng.randi() % good.size()]
+		lucky = true
+	_emit("pickup", {"id": p.id, "kind": kind, "pos": p.position, "lucky": lucky})
+	if kind == Tuning.Buff.DUD:
+		return   # 꽝: 연기만 펑
+	# 원래 들고 있던 폭탄은 상자를 먹어도 안 없어진다 (폭탄 돌리기가 계속되게)
+	if p.buff == Tuning.Buff.BOMB:
+		return
+	_clear_clones(p.id)
 	p.buff = kind
-	p.buff_time = Tuning.SHIELD_TIME if kind == Tuning.Buff.SHIELD else Tuning.BUFF_TIME
-	_emit("pickup", {"id": p.id, "kind": kind, "pos": p.position})
+	match kind:
+		Tuning.Buff.SHIELD:
+			p.shield_time = maxf(p.shield_time, Tuning.SHIELD_TIME)
+			p.buff_time = Tuning.SHIELD_TIME
+		Tuning.Buff.REVERSE:
+			p.buff_time = Tuning.REVERSE_TIME
+		Tuning.Buff.BANANA:
+			p.buff_time = Tuning.BANANA_TIME
+		Tuning.Buff.CLONES:
+			p.buff_time = Tuning.CLONE_TIME
+			for i in Tuning.CLONE_COUNT:
+				var off := Vector2.from_angle(TAU * i / Tuning.CLONE_COUNT + PI / 4.0) * Tuning.CLONE_SPREAD
+				clones.append({"id": _next_event_id, "owner": p.id, "off": off, "pos": p.position, "life": Tuning.CLONE_TIME})
+				_next_event_id += 1
+		Tuning.Buff.BOMB:
+			p.buff_time = Tuning.BOMB_TIME
+			p.bomb_pass_cooldown = Tuning.BOMB_PASS_COOLDOWN
+		_:
+			p.buff_time = Tuning.BUFF_TIME
+
+
+func _clear_clones(owner_id: int) -> void:
+	for c in clones:
+		if c["owner"] == owner_id:
+			c["dead"] = true
+			_emit("clone_pop", {"pos": c["pos"], "owner": owner_id})
+	clones = clones.filter(func(c: Dictionary) -> bool: return not c.get("dead", false))
+
+
+## 분신: 주인 자리 + 처음 퍼진 방향으로 따라다닌다. 주인이 강화가 끝나거나 죽으면, 맞거나 용암에 빠지면 펑
+func _update_clones(dt: float) -> void:
+	for c in clones:
+		var owner: PlayerState = players.get(c["owner"])
+		c["life"] -= dt
+		if owner == null or not owner.alive or owner.buff != Tuning.Buff.CLONES or c["life"] <= 0.0:
+			c["dead"] = true
+			_emit("clone_pop", {"pos": c["pos"], "owner": c["owner"]})
+			continue
+		# 처음 0.2초 동안 사방으로 튀어나가고, 그다음엔 나와 똑같이 움직인다 (누가 진짜인지 헷갈리게)
+		var spread := clampf((Tuning.CLONE_TIME - float(c["life"])) / 0.2, 0.0, 1.0)
+		c["pos"] = owner.position + (c["off"] as Vector2) * spread
+		if (c["pos"] as Vector2).distance_to(Tuning.ARENA_CENTER) > arena_radius:
+			c["dead"] = true
+			_emit("clone_pop", {"pos": c["pos"], "owner": c["owner"]})
+	clones = clones.filter(func(c: Dictionary) -> bool: return not c.get("dead", false))
+
+
+## 폭탄 돌리기: 닿으면 넘어가고, 시간이 다 되면 들고 있던 사람 자리에서 펑
+func _update_bombs() -> void:
+	for p: PlayerState in players.values():
+		if not p.alive or p.buff != Tuning.Buff.BOMB:
+			continue
+		if p.buff_time <= 0.05:
+			_bomb_explode(p)
+			continue
+		if p.bomb_pass_cooldown > 0.0:
+			continue
+		for other: PlayerState in players.values():
+			if other == p or not other.alive or other.buff == Tuning.Buff.BOMB:
+				continue
+			if p.position.distance_to(other.position) < p.radius() + other.radius() + 4.0:
+				other.buff = Tuning.Buff.BOMB
+				other.buff_time = p.buff_time   # 남은 시간 그대로 → 끝으로 갈수록 급해진다
+				other.bomb_pass_cooldown = Tuning.BOMB_PASS_COOLDOWN
+				_clear_clones(other.id)
+				p.buff = Tuning.Buff.NONE
+				p.buff_time = 0.0
+				_emit("bomb_pass", {"from": p.id, "to": other.id, "pos": other.position})
+				break
+
+
+func _bomb_explode(holder: PlayerState) -> void:
+	var pos := holder.position
+	holder.buff = Tuning.Buff.NONE
+	holder.buff_time = 0.0
+	_emit("bomb", {"id": holder.id, "pos": pos})
+	for p: PlayerState in players.values():
+		if not p.alive:
+			continue
+		var d := p.position - pos
+		var dist := d.length()
+		if p != holder and dist > Tuning.BOMB_RADIUS + p.radius():
+			continue
+		var dir := d / dist if dist > 0.5 else Vector2.from_angle(rng.randf() * TAU)
+		if p.shield_time > 0.0:
+			continue
+		var strength := Tuning.BOMB_SELF_KNOCK if p == holder else Tuning.BOMB_KNOCK * (1.0 - 0.5 * clampf(dist / Tuning.BOMB_RADIUS, 0.0, 1.0))
+		p.knock(dir, strength)
+		if damage_enabled():
+			p.hp = maxf(0.0, p.hp - Tuning.BOMB_DAMAGE)
 
 
 ## 운석은 절반은 살아 있는 플레이어 근처, 절반은 아레나 아무 데나 (피할 시간은 METEOR_WARN)
@@ -580,14 +1195,14 @@ func _spawn_meteor() -> void:
 	_next_event_id += 1
 
 
-func _meteor_impact(pos: Vector2) -> void:
-	_emit("meteor", {"pos": pos})
+func _meteor_impact(pos: Vector2, owner_id: int = 0) -> void:
+	_emit("meteor", {"pos": pos, "o": owner_id})
 	for p: PlayerState in players.values():
-		if not p.alive:
+		if not p.alive or p.id == owner_id:
 			continue
 		var d := p.position - pos
 		var dist := d.length()
-		if dist > Tuning.METEOR_RADIUS + Tuning.PLAYER_RADIUS:
+		if dist > Tuning.METEOR_RADIUS + p.radius():
 			continue
 		var dir := d / dist if dist > 0.5 else Vector2.from_angle(rng.randf() * TAU)
 		var strength := Tuning.METEOR_KNOCK * (1.0 - 0.5 * clampf(dist / Tuning.METEOR_RADIUS, 0.0, 1.0))
@@ -596,7 +1211,9 @@ func _meteor_impact(pos: Vector2) -> void:
 		p.knock(dir, strength)
 		if damage_enabled():
 			p.hp = maxf(0.0, p.hp - Tuning.METEOR_DAMAGE)
-		# 운석은 처치 크레딧(last_hitter)을 바꾸지 않는다: 마지막으로 민 사람이 그대로 가져간다
+		# 운석비는 처치 크레딧(last_hitter)을 바꾸지 않는다: 마지막으로 민 사람이 그대로 가져간다. 소환한 운석은 소환한 사람 것
+		if owner_id != 0:
+			p.last_hitter = owner_id
 
 
 ## 반사막: 투사체를 튕겨내고 주인을 바꾼다 (유도탄은 원래 쏜 사람을 쫓아간다)
@@ -608,6 +1225,7 @@ func _reflect(proj: Projectile, by: PlayerState) -> void:
 	proj.velocity = away * proj.velocity.length()
 	proj.owner = by.id
 	proj.homing_target = original_owner
+	proj.hit_ids.clear()
 	proj.life = maxf(proj.life, 1.0)
 	_emit("reflect", {"id": by.id, "pos": proj.position})
 
@@ -618,21 +1236,27 @@ func _hit(victim: PlayerState, attacker_id: int, dir: Vector2, damage: float, kn
 	var attacker: PlayerState = players.get(attacker_id)
 	if attacker and attacker.buff == Tuning.Buff.GIANT:   # 초인: 더 세게 민다
 		knockback *= Tuning.GIANT_DEAL
-	var crit := _roll_crit()
+	if attacker and attacker.has_aug(Tuning.Aug.LAST_STAND) and attacker.hp <= Tuning.PLAYER_MAX_HP * Tuning.LAST_STAND_HP:
+		knockback *= Tuning.LAST_STAND_KNOCK   # 마지막 발악
+	var crit := _roll_crit(attacker)
 	if crit:
 		damage *= Tuning.CRIT_DAMAGE_MULT
 		knockback *= Tuning.CRIT_KNOCKBACK_MULT
 	victim.knock(dir, knockback)
 	if damage_enabled():
 		victim.hp = maxf(0.0, victim.hp - damage)
-	victim.last_hitter = attacker_id
+		if attacker and attacker != victim and attacker.alive and attacker.has_aug(Tuning.Aug.VAMP):   # 흡혈
+			attacker.hp = minf(Tuning.PLAYER_MAX_HP, attacker.hp + damage * Tuning.VAMP_RATIO)
+	if attacker_id != 0:   # 개구리·술래는 처치 크레딧을 안 가져간다 (마지막으로 민 사람이 그대로)
+		victim.last_hitter = attacker_id
 	_emit("hit", {"id": victim.id, "by": attacker_id, "pos": victim.position, "dir": dir, "dmg": damage, "spell": spell, "crit": crit})
 
 
-func _roll_crit() -> bool:
+func _roll_crit(attacker: PlayerState = null) -> bool:
 	if crit_chance <= 0.0:
 		return false
-	return crit_chance >= 1.0 or rng.randf() < crit_chance
+	var chance := crit_chance + (Tuning.CRIT_UP if attacker and attacker.has_aug(Tuning.Aug.CRIT_UP) else 0.0)
+	return chance >= 1.0 or rng.randf() < chance
 
 
 # ─────────────────────────── 내보내기 ───────────────────────────
@@ -650,6 +1274,7 @@ func snapshot() -> Dictionary:
 			"is": p.input.seq, "kv": p.knock_velocity,   # 클라이언트 예측 보정용
 			"wv": p.walk_velocity, "sk": p.stuck_time, "sd": p.stick_cooldown, "sl": p.in_slime,   # 빙판·끈적이 예측용
 			"bf": p.buff, "bt": p.buff_time,
+			"ms": p.aug_speed(), "wd": p.wind,   # 증강 속도·바람 (예측용)
 		}
 	var js := {}
 	for proj in projectiles:
@@ -660,11 +1285,18 @@ func snapshot() -> Dictionary:
 	var mt := {}
 	for m in meteors:
 		mt[m["id"]] = {"pos": m["pos"], "t": m["t"]}
+	var cl := {}
+	for c in clones:
+		cl[c["id"]] = {"pos": c["pos"], "o": c["owner"]}
+	var fg := []
+	for f in frogs:
+		fg.append([f["pos"], f["charge"], f["aim"]])
 	return {
 		"t": tick, "ph": phase, "pt": phase_time, "rd": round_number,
 		"ar": arena_radius, "aw": arena_warning(), "st": shrink_timer,
 		"rw": round_winner, "mw": match_winner, "p": ps, "j": js,
-		"ak": arena_kind, "pl": terrain["pools"], "pk": pk, "mt": mt,
+		"ak": arena_kind, "pl": terrain["pools"], "pk": pk, "mt": mt, "cl": cl,
+		"fg": fg, "wn": [wind_state, wind_dir, wind_time], "rl": [rl_state, rl_time, rl_total],
 	}
 
 
@@ -676,6 +1308,7 @@ func roster() -> Dictionary:
 		r[id] = {
 			"slot": p.slot, "name": p.name, "pf": p.platform,
 			"sc": p.score, "g": p.gold, "sp": p.spells.duplicate(), "lk": p.look, "br": p.branches.duplicate(),
+			"au": p.augments.keys(), "of": p.offer.duplicate(true), "rr": p.free_rerolls,
 		}
 	return r
 

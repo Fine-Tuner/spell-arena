@@ -4,13 +4,15 @@ class_name Tuning
 enum Spell { FIREBALL, LIGHTNING, HOMING, REFLECT, BLINK }
 enum Phase { WARMUP, COUNTDOWN, FIGHT, ROUND_END, SHOP, MATCH_END }
 ## 라운드마다 바뀌는 맵 (1라운드는 기본, 그다음부터 연달아 같은 맵이 안 나오게 무작위)
-enum Arena { NORMAL, ICE, ABYSS, SLIME }
-## 보급 상자 강화
-enum Buff { NONE, GIANT, HASTE, SHIELD }
+enum Arena { NORMAL, ICE, ABYSS, SLIME, REDLIGHT }
+## 보급 상자 내용 (상자는 전부 "?" 신비 상자라 열어 보기 전엔 모른다)
+##   좋음: 초인·신속·보호막·그림자 분신 / 나쁨·웃김: 비대·꼬마·거꾸로·바나나·폭탄(돌리기)·꽝
+enum Buff { NONE, GIANT, HASTE, SHIELD, CLONES, BLOAT, TINY, REVERSE, BANANA, BOMB, DUD }
 
 # ── 맵 변형 ──────────────────────────────────────────
-const ARENA_NAMES := ["용암 발판", "빙판", "낭떠러지", "끈적이 늪"]
-const ARENA_INTRO := ["", "빙판! 미끄러워요 · 맞으면 멀리 밀려요", "낭떠러지! 떨어지면 바로 탈락", "끈적이 늪! 초록 웅덩이에선 느려지고 잠깐 붙어요"]
+const ARENA_NAMES := ["용암 발판", "빙판", "낭떠러지", "독 늪", "무궁화 꽃이 피었습니다"]
+const ARENA_INTRO := ["", "빙판! 미끄럽고 가끔 강한 바람이 불어요", "낭떠러지! 떨어지면 바로 탈락",
+	"독 늪! 웅덩이는 끈적하고, 양옆 독개구리가 독을 뱉어요", "술래가 돌아보면 멈춰요! 걸으면 총에 맞아요 (스킬은 OK)"]
 const ICE_ACCEL := 240.0          ## 빙판: 걷는 속도가 이 가속도(단위/초²)로만 바뀐다 → 출발·멈춤·방향 전환이 미끄러짐
 const ICE_KNOCK_DAMPING := 1.0    ## 빙판: 넉백이 덜 줄어든다 (보통 2.2) → 같은 공격에 두 배 넘게 밀림
 const SLIME_POOLS := 3            ## 끈적이 웅덩이 수
@@ -19,6 +21,35 @@ const SLIME_SLOW := 0.45          ## 웅덩이 안 걷기 속도 배율
 const SLIME_KNOCK_DAMPING := 7.0  ## 웅덩이 안: 넉백이 빨리 멎는다 (끈적해서 덜 밀림 = 안전지대이자 함정)
 const SLIME_STICK := 0.45         ## 웅덩이에 들어서는 순간 이만큼(초) 붙어서 못 걷는다
 const SLIME_STICK_COOLDOWN := 1.6 ## 붙은 뒤 이만큼은 다시 안 붙는다 (계속 붙어 있지 않게)
+
+# 빙판 바람: 예고(화면에 화살표·바람 줄기) 뒤 한쪽으로 계속 떠밀린다. 걷기(90)로 버틸 수는 있다
+const WIND_FIRST := 7.0           ## 전투 시작 후 첫 바람까지
+const WIND_INTERVAL := 10.0       ## 바람이 끝나고 다음 바람 예고까지
+const WIND_WARN := 1.6            ## 예고 시간
+const WIND_TIME := 2.4            ## 부는 시간
+const WIND_SPEED := 42.0          ## 떠밀리는 속도 (단위/초)
+# 독 늪 개구리: 아레나 양옆(용암 위 바위)에서 번갈아 독을 뱉는다. 맞으면 크게 밀린다. 내 스킬로 맞혀 없앨 수 있다
+const FROG_DISTANCE := 28.0       ## 아레나 가장자리에서 바깥으로
+const FROG_FIRST := 4.0
+const FROG_INTERVAL := 2.1        ## 개구리 둘이 번갈아 → 한 마리는 4.2초마다
+const FROG_CHARGE := 0.85         ## 볼이 부풀며 조준하는 예고 시간
+const FROG_SPIT_SPEED := 150.0
+const FROG_SPIT_RADIUS := 6.0
+const FROG_SPIT_RANGE := 420.0
+const FROG_KNOCK := 270.0
+const FROG_DAMAGE := 5.0
+const FROG_KIND := 100            ## 독 투사체 종류 번호 (Tuning.Spell과 겹치지 않게)
+# 무궁화 꽃이 피었습니다: 술래(석상)가 등 돌리고 외치는 동안은 자유, 돌아보면 걷는 사람을 쏜다
+const RL_GREEN := Vector2(2.6, 5.0)   ## 등 돌린 시간 (무작위 범위)
+const RL_TURN := 0.5              ## 돌아보는 중 (아직 안 쏨, 멈출 시간)
+const RL_RED := 2.2               ## 지켜보는 시간
+const RL_GRACE := 0.3             ## 지켜보기 시작 후 이만큼은 봐준다 (인터넷 지연)
+const RL_MOVE_SPEED := 18.0       ## 이 속도보다 빨리 "걸으면" 총에 맞는다 (밀려나는 건 괜찮음)
+const RL_SHOT_DAMAGE := 7.0
+const RL_SHOT_STUN := 0.7         ## 맞으면 이만큼 못 걷는다
+const RL_SHOT_KNOCK := 70.0
+const RL_SHOT_COOLDOWN := 1.1     ## 같은 사람을 다시 쏘기까지
+const RL_TAGGER := Vector2(478.0, 200.0)  ## 술래 자리 (아레나 오른쪽 바깥, 용암 위)
 
 # ── 보급 상자 ────────────────────────────────────────
 const SUPPLY_FIRST := 9.0         ## 전투 시작 후 첫 보급까지 (초)
@@ -32,7 +63,33 @@ const GIANT_TAKE := 0.5           ## 초인: 내가 받는 넉백 배율
 const HASTE_SPEED := 1.45         ## 신속: 걷기 속도 배율
 const HASTE_COOLDOWN := 1.8       ## 신속: 쿨다운이 이 배로 빨리 찬다
 const SHIELD_TIME := 3.0          ## 보호막: 반사막 지속 (초)
-const BUFF_NAMES := ["", "초인", "신속", "보호막"]
+const BUFF_NAMES := ["", "초인", "신속", "보호막", "그림자 분신", "비대 저주", "꼬마", "거꾸로", "바나나 껍질", "폭탄", "꽝"]
+## 상자에서 나올 비율 (좋은 것 약 55%, 나쁘거나 웃긴 것 약 45%)
+const BUFF_WEIGHTS := {
+	Buff.GIANT: 11, Buff.HASTE: 11, Buff.SHIELD: 9, Buff.CLONES: 14,
+	Buff.BLOAT: 9, Buff.TINY: 9, Buff.REVERSE: 8, Buff.BANANA: 8, Buff.BOMB: 11, Buff.DUD: 6,
+}
+## 강화별 [몸 크기 배율, 맞는 크기 배율, 걷기 속도 배율, 받는 넉백 배율]
+const BUFF_BODY := {
+	Buff.GIANT: [1.35, 1.0, 1.0, GIANT_TAKE],
+	Buff.HASTE: [1.0, 1.0, HASTE_SPEED, 1.0],
+	Buff.BLOAT: [1.8, 1.6, 0.75, 1.3],    # 비대: 크고 느리고 잘 맞고 잘 밀림 ("좋은 줄 알았는데!")
+	Buff.TINY: [0.55, 0.6, 1.2, 1.8],     # 꼬마: 작고 빠르지만 맞으면 멀리 날아감
+}
+const REVERSE_TIME := 5.0         ## 거꾸로: 조작 반대
+const BANANA_TIME := 5.0          ## 바나나: 내 발밑만 빙판처럼
+# 그림자 분신: 사방으로 분신이 튀어나와 나를 따라 움직이고, 내가 쏘면 같이 쏜다 (약하게). 맞으면 펑
+const CLONE_COUNT := 4
+const CLONE_SPREAD := 32.0        ## 나와 분신 사이 거리
+const CLONE_TIME := 7.0
+const CLONE_POWER := 0.5          ## 분신이 쏜 투사체 데미지·넉백 배율
+# 폭탄 돌리기: 머리 위 폭탄이 BOMB_TIME 뒤 터진다. 다른 사람에게 닿으면 넘어간다
+const BOMB_TIME := 5.0
+const BOMB_PASS_COOLDOWN := 0.6   ## 넘겨받은 뒤 이만큼은 다시 못 넘김 (핑퐁 방지)
+const BOMB_RADIUS := 48.0
+const BOMB_KNOCK := 270.0         ## 주변 사람 넉백 (가까울수록 셈)
+const BOMB_SELF_KNOCK := 330.0    ## 들고 있던 사람은 더 크게 날아간다
+const BOMB_DAMAGE := 12.0
 
 # ── 운석비 ───────────────────────────────────────────
 const METEOR_START := 28.0        ## 전투 시작 후 이만큼 지나면 운석이 떨어지기 시작 (늘어지는 판을 끝낸다)
@@ -201,3 +258,83 @@ static func spell_price(spell: int, level: int) -> int:
 		return -1
 	var data: Dictionary = SPELLS[spell]
 	return int(data["cost"]) if level == 0 else int(data["upgrade_cost"]) * level
+
+
+# ── 증강 카드 (상점) ─────────────────────────────────
+# 상점에서는 카드 3장이 가로로 나온다 (롤 증강처럼). 카드 = 새 스킬 / 스킬 강화 / 증강.
+# 골드로 원하는 만큼 사고, 산 자리엔 새 카드가 뒤집혀 나온다. 새로고침은 상점마다 1번 공짜, 그다음 REROLL_COST.
+# 증강은 슬롯을 안 쓰고 한 경기 동안 쌓인다 (같은 증강은 한 번만).
+enum Aug {
+	TRIPLE, FIRE_BLAST, PIERCE, CHAIN, TWIN_HOMING, BLINK_NOVA, SPIKE_SHIELD, VAMP, HEAVY, SWIFT,
+	CRIT_UP, TIME_WARP, FRENZY, LAVA_BOOTS, LAST_STAND, METEOR_CALL, ORBS, PHOENIX, GIANT_START, LUCKY,
+}
+const OFFER_SIZE := 3
+const REROLL_COST := 2
+const FREE_REROLLS := 1           ## 상점마다 공짜 새로고침
+const TIER_NAMES := ["실버", "골드", "프리즘"]
+const TIER_PRICE := [6, 10, 15]
+const TIER_WEIGHT := [10, 6, 3]   ## 증강 카드가 나올 비중 (등급별, 증강 하나당)
+const CARD_SPELL_WEIGHT := 16      ## 새 스킬 카드 비중 (스킬 하나당)
+const CARD_UPGRADE_WEIGHT := 8    ## 강화 카드 비중 (갈래 카드 하나당)
+## needs: 이 스킬이 있어야 나온다 (-1 = 아무 때나)
+const AUGMENTS := {
+	Aug.TRIPLE: {"name": "삼연발 화염구", "desc": "화염구가 부채꼴로 3발\n(양옆은 위력 60%)", "tier": 2, "needs": Spell.FIREBALL},
+	Aug.FIRE_BLAST: {"name": "폭발 화염구", "desc": "화염구가 맞거나 사라질 때\n주변에 작은 폭발", "tier": 1, "needs": Spell.FIREBALL},
+	Aug.PIERCE: {"name": "관통 화염구", "desc": "화염구가 사람을 뚫고\n계속 날아간다", "tier": 0, "needs": Spell.FIREBALL},
+	Aug.CHAIN: {"name": "연쇄 번개", "desc": "번개가 근처 적에게\n한 번 더 튄다 (60%)", "tier": 1, "needs": Spell.LIGHTNING},
+	Aug.TWIN_HOMING: {"name": "쌍둥이 유도탄", "desc": "유도탄이 2발씩 나간다", "tier": 1, "needs": Spell.HOMING},
+	Aug.BLINK_NOVA: {"name": "착지 충격파", "desc": "점멸로 내린 자리에서\n주변을 밀쳐낸다", "tier": 1, "needs": Spell.BLINK},
+	Aug.SPIKE_SHIELD: {"name": "가시 반사막", "desc": "반사막을 켜는 순간\n가까운 적을 튕겨낸다", "tier": 0, "needs": Spell.REFLECT},
+	Aug.VAMP: {"name": "흡혈", "desc": "준 피해의 35%만큼\n체력 회복", "tier": 0, "needs": -1},
+	Aug.HEAVY: {"name": "무거운 몸", "desc": "받는 넉백 -20%\n(조금 느려짐)", "tier": 0, "needs": -1},
+	Aug.SWIFT: {"name": "바람 발걸음", "desc": "이동 속도 +15%", "tier": 0, "needs": -1},
+	Aug.CRIT_UP: {"name": "치명타 사냥꾼", "desc": "치명타 확률 +15%", "tier": 1, "needs": -1},
+	Aug.TIME_WARP: {"name": "시간 왜곡", "desc": "모든 스킬 쿨다운 -18%", "tier": 1, "needs": -1},
+	Aug.FRENZY: {"name": "광란", "desc": "처치하면 체력 25 회복 +\n3초 동안 빨라짐", "tier": 0, "needs": -1},
+	Aug.LAVA_BOOTS: {"name": "용암 장화", "desc": "용암 피해 -50%", "tier": 0, "needs": -1},
+	Aug.LAST_STAND: {"name": "마지막 발악", "desc": "체력 40% 이하일 때\n내 넉백 +50%", "tier": 1, "needs": -1},
+	Aug.METEOR_CALL: {"name": "운석 소환", "desc": "4초마다 가장 가까운 적에게\n운석이 떨어진다", "tier": 2, "needs": -1},
+	Aug.ORBS: {"name": "화염 구슬", "desc": "불 구슬 3개가 내 주위를 돌며\n닿은 적을 밀친다", "tier": 2, "needs": -1},
+	Aug.PHOENIX: {"name": "불사조 깃털", "desc": "라운드마다 한 번,\n탈락하면 가운데서 부활", "tier": 2, "needs": -1},
+	Aug.GIANT_START: {"name": "거인의 시작", "desc": "라운드 시작 5초 동안\n초인 상태", "tier": 0, "needs": -1},
+	Aug.LUCKY: {"name": "행운의 손", "desc": "내가 연 상자는\n나쁜 게 안 나온다", "tier": 0, "needs": -1},
+}
+const TRIPLE_ANGLE := 0.26        ## 양옆 화염구 각도 (라디안, 약 15°)
+const TRIPLE_SIDE_POWER := 0.6
+const FIRE_BLAST_RADIUS := 34.0
+const FIRE_BLAST_KNOCK := 180.0
+const FIRE_BLAST_DAMAGE := 5.0
+const PIERCE_POWER := 0.8         ## 한 명 뚫을 때마다 위력 배율
+const CHAIN_RANGE := 80.0
+const CHAIN_POWER := 0.6
+const TWIN_HOMING_ANGLE := 0.5
+const BLINK_NOVA_RADIUS := 40.0
+const BLINK_NOVA_KNOCK := 210.0
+const BLINK_NOVA_DAMAGE := 4.0
+const SPIKE_RADIUS := 30.0
+const SPIKE_KNOCK := 160.0
+const VAMP_RATIO := 0.35
+const HEAVY_TAKE := 0.8
+const HEAVY_SPEED := 0.94
+const SWIFT_SPEED := 1.15
+const CRIT_UP := 0.15
+const TIME_WARP_CD := 0.82
+const FRENZY_HEAL := 25.0
+const FRENZY_TIME := 3.0
+const FRENZY_SPEED := 1.3
+const LAVA_BOOTS_MULT := 0.5
+const LAST_STAND_HP := 0.4
+const LAST_STAND_KNOCK := 1.5
+const METEOR_CALL_INTERVAL := 4.0
+const ORB_COUNT := 3
+const ORB_DISTANCE := 30.0        ## 나와 구슬 사이
+const ORB_SPEED := 3.4            ## 회전 속도 (라디안/초)
+const ORB_RADIUS := 6.0
+const ORB_KNOCK := 220.0
+const ORB_DAMAGE := 3.0
+const ORB_HIT_COOLDOWN := 0.7     ## 같은 사람을 다시 치기까지
+const PHOENIX_HP := 20.0
+const GIANT_START_TIME := 5.0
+
+# ── 연출용 규칙 (도파민) ──
+const MULTI_KILL_WINDOW := 4.0    ## 이 시간 안에 또 처치하면 더블·트리플 킬

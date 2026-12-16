@@ -925,3 +925,305 @@ func test_prediction_on_ice() -> void:
 		if predicted.has(seq):
 			worst = maxf(worst, (predicted[seq] as Vector2).distance_to(server_at[seq]))
 	t.check(worst < 1.0, "빙판 예측 = 호스트 (최대 오차 %.2f)" % worst)
+
+
+# ─────────────────────────── 신비 상자 아이템 (M11) ───────────────────────────
+
+func _buffed(kind: int) -> Sim:
+	var sim := _arena_sim(Tuning.Arena.NORMAL)
+	sim._give_buff(_player(sim, 1), kind)
+	return sim
+
+
+func test_mystery_box_weights() -> void:
+	var sim := _sim(2)
+	sim.rng.seed = 11
+	var seen := {}
+	for i in 600:
+		seen[sim._random_buff()] = true
+	t.check(seen.size() == Tuning.BUFF_WEIGHTS.size(), "상자에서 모든 종류가 나온다 (%d/%d)" % [seen.size(), Tuning.BUFF_WEIGHTS.size()])
+
+
+func test_clones_follow_and_fire() -> void:
+	var sim := _buffed(Tuning.Buff.CLONES)
+	t.check(sim.clones.size() == Tuning.CLONE_COUNT, "분신 %d개" % sim.clones.size())
+	var p := _player(sim, 1)
+	var input := _input(sim, 1)
+	input.move_dir = Vector2.RIGHT
+	_run(sim, 1.0)
+	var c0: Dictionary = sim.clones[0]
+	t.check((c0["pos"] as Vector2).distance_to(p.position + c0["off"]) < 3.0, "분신이 나를 따라 움직인다")
+	input.move_dir = Vector2.ZERO
+	input.cast_spell = Tuning.Spell.FIREBALL
+	input.cast_aim = p.position + Vector2(0, -100)
+	input.cast_seq += 1
+	sim.step(DT)
+	t.check(sim.projectiles.size() == 1 + Tuning.CLONE_COUNT, "내가 쏘면 분신도 같이 쏜다 (투사체 %d개)" % sim.projectiles.size())
+	var weak := sim.projectiles.filter(func(pr: Projectile) -> bool: return pr.knockback < 100.0).size()
+	t.check(weak == Tuning.CLONE_COUNT, "분신 투사체는 약하다")
+	# 상대 투사체가 분신에 맞으면 분신만 펑
+	var before := sim.clones.size()
+	var enemy_proj := Projectile.new()
+	enemy_proj.id = 777
+	enemy_proj.owner = 2
+	enemy_proj.kind = Tuning.Spell.FIREBALL
+	enemy_proj.radius = 4.0
+	enemy_proj.position = sim.clones[0]["pos"]
+	enemy_proj.velocity = Vector2.RIGHT * 10.0
+	enemy_proj.life = 1.0
+	sim.projectiles = [enemy_proj]
+	sim.step(DT)
+	t.check(sim.clones.size() == before - 1 and sim.projectiles.is_empty(), "맞은 분신만 사라진다")
+	_run(sim, Tuning.CLONE_TIME)
+	t.check(sim.clones.is_empty(), "시간이 지나면 분신이 사라진다")
+
+
+func test_bloat_and_tiny() -> void:
+	var bloat := _buffed(Tuning.Buff.BLOAT)
+	var tiny := _buffed(Tuning.Buff.TINY)
+	var b := _player(bloat, 1)
+	var s := _player(tiny, 1)
+	t.check(b.radius() > Tuning.PLAYER_RADIUS * 1.5 and s.radius() < Tuning.PLAYER_RADIUS * 0.7, "비대는 크고 꼬마는 작게 맞는다")
+	b.knock(Vector2.RIGHT, 100.0)
+	s.knock(Vector2.RIGHT, 100.0)
+	t.check(b.knock_velocity.x > 100.0 and s.knock_velocity.x > b.knock_velocity.x, "비대·꼬마 모두 더 멀리 밀린다 (꼬마가 제일)")
+	t.check(_speed_after(_buffed(Tuning.Buff.BLOAT), 0.1) < Tuning.PLAYER_SPEED, "비대는 느리다")
+	t.check(_speed_after(_buffed(Tuning.Buff.TINY), 0.1) > Tuning.PLAYER_SPEED, "꼬마는 빠르다")
+
+
+func test_reverse_and_banana() -> void:
+	var rev := _buffed(Tuning.Buff.REVERSE)
+	var start := _player(rev, 1).position
+	_input(rev, 1).move_dir = Vector2.RIGHT
+	_run(rev, 0.3)
+	t.check(_player(rev, 1).position.x < start.x - 5.0, "거꾸로: 오른쪽을 누르면 왼쪽으로")
+	var ban := _buffed(Tuning.Buff.BANANA)
+	t.check(_speed_after(ban, 0.1) < Tuning.PLAYER_SPEED * 0.5, "바나나: 기본 맵에서도 미끄러진다")
+
+
+func test_bomb_hot_potato() -> void:
+	var sim := _buffed(Tuning.Buff.BOMB)
+	var a := _player(sim, 1)
+	var b := _player(sim, 2)
+	t.check(a.buff == Tuning.Buff.BOMB, "폭탄을 들었다")
+	_run(sim, Tuning.BOMB_PASS_COOLDOWN + 0.1)
+	b.position = a.position + Vector2(a.radius() + b.radius(), 0)   # 닿게
+	sim.take_events()
+	_run(sim, 0.05)
+	t.check(b.buff == Tuning.Buff.BOMB and a.buff == Tuning.Buff.NONE, "닿으면 폭탄이 넘어간다")
+	t.check(sim.take_events().any(func(e: Dictionary) -> bool: return e["type"] == "bomb_pass"), "bomb_pass 이벤트")
+	# 바로 되넘기지 못한다
+	_run(sim, 0.1)
+	t.check(b.buff == Tuning.Buff.BOMB, "넘겨받자마자 되넘기기 없음")
+	# 떨어뜨려 놓고 시간이 다 되면 펑: 들고 있던 사람이 크게 날아간다
+	a.position = b.position + Vector2(30, 0)   # 폭발 범위 안 (안 닿게)
+	_run(sim, Tuning.BOMB_TIME)
+	t.check(b.buff == Tuning.Buff.NONE, "시간이 다 되면 터진다")
+	t.check(b.knock_velocity.length() > 0.0 or not b.alive or b.position.distance_to(Tuning.ARENA_CENTER) > 50.0, "들고 있던 사람이 날아간다")
+	t.check(a.position.x > b.position.x + 30.0 or a.knock_velocity.x > 0.0, "옆 사람도 밀린다")
+
+
+func test_dud_does_nothing() -> void:
+	var sim := _buffed(Tuning.Buff.DUD)
+	t.check(_player(sim, 1).buff == Tuning.Buff.NONE, "꽝: 아무 일도 없다")
+
+
+# ─────────────────────────── M12 증강 카드 · 맵 기믹 ───────────────────────────
+
+func _card_shop_sim() -> Sim:
+	var sim := _sim(2)
+	sim.rng.seed = 5
+	sim.start_match()
+	sim.phase = Tuning.Phase.SHOP
+	sim._deal_offers()
+	return sim
+
+
+func test_card_offer_three_distinct() -> void:
+	var sim := _card_shop_sim()
+	var p := _player(sim, 1)
+	t.check(p.offer.size() == Tuning.OFFER_SIZE, "카드 3장")
+	for i in 3:
+		for j in range(i + 1, 3):
+			t.check(not Sim._same_card(p.offer[i], p.offer[j]), "카드가 서로 다르다")
+	t.check(sim.roster()[1].has("of"), "명단에 카드가 실린다")
+
+
+func test_buy_card_replaces_slot() -> void:
+	var sim := _card_shop_sim()
+	var p := _player(sim, 1)
+	p.gold = 100
+	var card: Dictionary = p.offer[1]
+	var price := int(card["price"])
+	t.check(sim.buy_card(1, 1), "카드 구매")
+	t.check(p.gold == 100 - price, "골드 차감 (%d)" % price)
+	if card["k"] == "au":
+		t.check(p.has_aug(int(card["a"])), "증강을 얻는다")
+	else:
+		t.check(p.spells.has(int(card["s"])), "스킬을 얻는다")
+	t.check(not Sim._same_card(p.offer[1], card), "산 자리에 새 카드")
+	p.gold = 0
+	t.check(not sim.buy_card(1, 0) or int(p.offer[0].get("price", 0)) == 0, "골드가 없으면 못 산다")
+
+
+func test_reroll_free_then_paid() -> void:
+	var sim := _card_shop_sim()
+	var p := _player(sim, 1)
+	p.gold = 5
+	t.check(sim.reroll(1) and p.gold == 5, "첫 새로고침은 공짜")
+	t.check(sim.reroll(1) and p.gold == 5 - Tuning.REROLL_COST, "두 번째부터 유료")
+	p.gold = 0
+	t.check(not sim.reroll(1), "골드가 없으면 못 함")
+
+
+func test_augment_needs_spell() -> void:
+	var sim := _card_shop_sim()
+	var p := _player(sim, 1)
+	var pool := sim._card_pool(p)
+	var has_chain := pool.any(func(e: Array) -> bool: return e[0]["k"] == "au" and int(e[0]["a"]) == Tuning.Aug.CHAIN)
+	t.check(not has_chain, "번개가 없으면 연쇄 번개 카드는 안 나온다")
+	p.spells[Tuning.Spell.LIGHTNING] = 1
+	pool = sim._card_pool(p)
+	t.check(pool.any(func(e: Array) -> bool: return e[0]["k"] == "au" and int(e[0]["a"]) == Tuning.Aug.CHAIN), "번개가 있으면 나온다")
+
+
+func test_auto_shop_spends_gold() -> void:
+	var sim := _card_shop_sim()
+	var p := _player(sim, 2)
+	p.gold = 40
+	sim.auto_shop(2)
+	t.check(p.gold < 40, "봇이 카드를 산다 (남은 골드 %d)" % p.gold)
+
+
+func test_triple_fireball() -> void:
+	var sim := _arena_sim(Tuning.Arena.NORMAL)
+	var p := _player(sim, 1)
+	p.augments[Tuning.Aug.TRIPLE] = true
+	var input := _input(sim, 1)
+	input.cast_spell = Tuning.Spell.FIREBALL
+	input.cast_aim = p.position + Vector2(100, 0)
+	input.cast_seq = 1
+	sim.step(DT)
+	t.check(sim.projectiles.size() == 3, "화염구 3발 (%d)" % sim.projectiles.size())
+
+
+func test_phoenix_revives_once() -> void:
+	var sim := _arena_sim(Tuning.Arena.NORMAL)
+	sim.hazards_enabled = false
+	var p := _player(sim, 1)
+	p.augments[Tuning.Aug.PHOENIX] = true
+	p.hp = 0.0
+	sim.step(DT)
+	t.check(p.alive and absf(p.hp - Tuning.PHOENIX_HP) < 1.0, "한 번은 부활")
+	t.check(p.position.distance_to(Tuning.ARENA_CENTER) < 1.0, "가운데에서")
+	p.hp = 0.0
+	sim.step(DT)
+	t.check(not p.alive, "두 번째는 탈락")
+
+
+func test_orbs_push_neighbors() -> void:
+	var sim := _arena_sim(Tuning.Arena.NORMAL)
+	sim.hazards_enabled = false
+	var a := _player(sim, 1)
+	var b := _player(sim, 2)
+	a.augments[Tuning.Aug.ORBS] = true
+	b.position = a.position + Vector2(Tuning.ORB_DISTANCE, 0)
+	var hit := false
+	for i in 120:
+		b.position = a.position + Vector2(Tuning.ORB_DISTANCE, 0)   # 구슬 궤도 위에 세워 둔다
+		b.knock_velocity = Vector2.ZERO
+		sim.step(DT)
+		if sim.take_events().any(func(e: Dictionary) -> bool: return e["type"] == "hit" and e["id"] == 2):
+			hit = true
+			break
+	t.check(hit, "구슬이 돌다가 옆 사람을 친다")
+
+
+func test_vamp_heals() -> void:
+	var sim := _arena_sim(Tuning.Arena.NORMAL)
+	var a := _player(sim, 1)
+	a.augments[Tuning.Aug.VAMP] = true
+	a.hp = 50.0
+	sim._hit(_player(sim, 2), 1, Vector2.RIGHT, 10.0, 100.0, Tuning.Spell.FIREBALL)
+	t.check(a.hp > 50.0, "흡혈로 회복 (%.1f)" % a.hp)
+
+
+func test_chain_lightning() -> void:
+	var sim := _sim(3)
+	sim.forced_arena = Tuning.Arena.NORMAL
+	sim.start_match()
+	sim.phase = Tuning.Phase.FIGHT
+	sim.hazards_enabled = false
+	var a := _player(sim, 1)
+	a.position = Tuning.ARENA_CENTER
+	a.spells[Tuning.Spell.LIGHTNING] = 1
+	a.augments[Tuning.Aug.CHAIN] = true
+	_player(sim, 2).position = a.position + Vector2(60, 0)
+	_player(sim, 3).position = a.position + Vector2(60, 40)
+	sim.take_events()
+	sim._cast_lightning(a, 1, Vector2.RIGHT)
+	var hits := sim.take_events().filter(func(e: Dictionary) -> bool: return e["type"] == "hit")
+	t.check(hits.size() == 2, "번개가 두 명을 맞힌다 (%d)" % hits.size())
+
+
+func test_lucky_never_bad() -> void:
+	var sim := _arena_sim(Tuning.Arena.NORMAL)
+	var p := _player(sim, 1)
+	p.augments[Tuning.Aug.LUCKY] = true
+	sim._give_buff(p, Tuning.Buff.BLOAT)
+	t.check(p.buff in [Tuning.Buff.GIANT, Tuning.Buff.HASTE, Tuning.Buff.SHIELD, Tuning.Buff.CLONES], "나쁜 상자가 좋은 걸로 바뀐다")
+
+
+func test_wind_pushes_on_ice() -> void:
+	var sim := _arena_sim(Tuning.Arena.ICE)
+	var p := _player(sim, 1)
+	_run(sim, Tuning.WIND_FIRST + Tuning.WIND_WARN + 0.2)
+	t.check(sim.wind_state == 2, "바람이 분다")
+	t.check(p.wind.length() > Tuning.WIND_SPEED * 0.9, "플레이어가 떠밀린다")
+	var before := p.position
+	_run(sim, 0.5)
+	t.check((p.position - before).dot(sim.wind_dir) > 15.0, "바람 방향으로 움직였다")
+
+
+func test_frogs_spit_on_poison_map() -> void:
+	var sim := _arena_sim(Tuning.Arena.SLIME)
+	t.check(sim.frogs.size() == 2, "개구리 두 마리")
+	var spat := false
+	for i in roundi((Tuning.FROG_FIRST + Tuning.FROG_CHARGE + 0.2) * Tuning.TICK_RATE):
+		sim.step(DT)
+		if sim.projectiles.any(func(pr: Projectile) -> bool: return pr.kind == Tuning.FROG_KIND):
+			spat = true
+	t.check(spat, "독을 뱉는다")
+	t.check(sim.snapshot()["fg"].size() == 2, "스냅샷에 개구리")
+
+
+func test_redlight_shoots_walkers() -> void:
+	var sim := _arena_sim(Tuning.Arena.REDLIGHT)
+	var walker := _player(sim, 1)
+	var still := _player(sim, 2)
+	sim.rl_state = 1
+	sim.rl_time = 0.01
+	_run(sim, Tuning.RL_GRACE + 0.05)
+	t.check(sim.rl_state == 2, "술래가 지켜본다")
+	sim.take_events()
+	_input(sim, 1).move_dir = Vector2.RIGHT
+	_run(sim, 0.2)
+	var shots := sim.take_events().filter(func(e: Dictionary) -> bool: return e["type"] == "rl_shot")
+	t.check(shots.size() == 1 and shots[0]["id"] == 1, "걷는 사람만 쏜다")
+	t.check(walker.hp < Tuning.PLAYER_MAX_HP and walker.stuck_time > 0.0, "맞으면 아프고 잠깐 못 움직인다")
+	t.check(still.hp == Tuning.PLAYER_MAX_HP, "가만히 있으면 안전")
+
+
+func test_multi_kill_event() -> void:
+	var sim := _sim(3)
+	sim.start_match()
+	sim.phase = Tuning.Phase.FIGHT
+	sim.take_events()
+	_player(sim, 2).last_hitter = 1
+	_player(sim, 2).hp = 0.0
+	sim.step(DT)
+	_player(sim, 3).last_hitter = 1
+	_player(sim, 3).hp = 0.0
+	sim.step(DT)
+	var deaths := sim.take_events().filter(func(e: Dictionary) -> bool: return e["type"] == "death")
+	t.check(deaths.size() == 2 and deaths[0]["first"] and int(deaths[1]["multi"]) == 2, "첫 처치 → 더블 킬")

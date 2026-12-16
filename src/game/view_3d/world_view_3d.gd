@@ -37,6 +37,17 @@ var _models := {}          ## {id: WizardModel}
 var _projectile_nodes := {}   ## {id: Node3D}
 var _pickup_nodes := {}       ## {id: Node3D} 보급 상자
 var _meteor_nodes := {}       ## {id: Node3D} 떨어지는 운석
+var _clone_models := {}       ## {id: WizardModel} 그림자 분신
+var _bomb_nodes := {}         ## {player id: Node3D} 머리 위 폭탄
+var _orb_nodes := {}          ## {player id: Node3D} 화염 구슬 증강
+var _orb_tick := -1.0
+var _frog_nodes: Array[Node3D] = []
+var _tagger: Node3D           ## 무궁화 술래 석상
+var _tagger_eyes: Array[MeshInstance3D] = []
+var _tagger_light: OmniLight3D
+var _tagger_yaw := PI
+var _last_bomb_second := {}
+var _punch := 0.0             ## 처치 순간 화면이 살짝 확대됐다 돌아온다
 var _arena_kind := -1
 var _arena_pools_key := ""
 var _env: Environment
@@ -202,6 +213,13 @@ func render(frame: Dictionary, roster: Dictionary, me: int, delta: float) -> voi
 	_sync_projectiles(frame.get("j", {}))
 	_sync_pickups(frame.get("pk", {}))
 	_sync_meteors(frame.get("mt", {}))
+	_sync_clones(frame, roster, delta)
+	_sync_extras(frame, roster, delta)
+	_sync_frogs(frame.get("fg", []), delta)
+	_sync_tagger(frame, delta)
+	_punch = maxf(0.0, _punch - delta * 4.0)
+	var base_size := CAMERA_SIZE_MOBILE if _follow else CAMERA_SIZE
+	_camera.size = base_size * (1.0 - 0.05 * _punch * _punch)
 	_overlay.update_state(frame, roster, me, delta)
 
 
@@ -258,6 +276,12 @@ func play_event(ev: Dictionary) -> void:
 				_fx.burst(to3d(ev["pos"], 0.6), Color("#d8d0e8"), 20, 2.5, 0.7, Vector3.UP, 90.0, 1.0, 1.4)
 				_fx.burst(to3d(ev["pos"], 0.6), Look.player_color(_roster, ev["id"]), 14, 3.5, 0.5)
 			shake(4.0 if ev["id"] == _me else 2.0)
+			if int(ev.get("by", 0)) == _me and ev["id"] != _me:   # 내가 처치: 화면이 쿵 + 살짝 확대
+				shake(6.0)
+				_punch = 1.0
+				_fx.burst(to3d(ev["pos"], 0.8), Color("#ffd84d"), 30, 6.0, 0.7, Vector3.UP, 180.0, -5.0, 1.4)
+			if int(ev.get("multi", 0)) >= 2:
+				_fx.light_pillar(to3d(ev["pos"]), Color("#ff9a3c"), 4.0, 0.5)
 		"lightning":
 			var c: Color = Look.SPELL_COLORS[Tuning.Spell.LIGHTNING]
 			_overlay.add_effect({"kind": "bolt", "from": ev["from"], "to": ev["to"], "life": 0.26, "color": c, "seed": randi()})
@@ -278,14 +302,20 @@ func play_event(ev: Dictionary) -> void:
 			_fx.burst(to3d(ev["pos"], 0.6), rc, 18, 4.0, 0.35)
 			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.3, "color": rc, "size": 22.0})
 		"supply":
-			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.5, "color": Look.BUFF_COLORS[int(ev["kind"])], "size": 16.0})
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.5, "color": Look.NEUTRAL_CRATE, "size": 16.0})
 		"supply_land":
-			var lc: Color = Look.BUFF_COLORS[int(ev["kind"])]
+			var lc: Color = Look.NEUTRAL_CRATE
 			_fx.burst(to3d(ev["pos"], 0.1), Color("#c9b79a"), 16, 2.5, 0.5, Vector3.UP, 70.0, -8.0, 1.2)
 			_fx.flash(to3d(ev["pos"], 0.4), lc, 0.9, 0.1)
 			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.35, "color": lc, "size": 20.0})
 		"pickup":
 			var pc: Color = Look.BUFF_COLORS[int(ev["kind"])]
+			if int(ev["kind"]) == Tuning.Buff.DUD:   # 꽝: 회색 연기만 펑
+				_overlay.add_sheet("dud_poof", ev["pos"], 0.0)
+				_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.0, "color": Color("#c9c4d6"), "text": "꽝!"})
+				return
+			_overlay.add_sheet("pickup_burst", ev["pos"], 0.0, pc.lightened(0.3))
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.1, "color": pc.lightened(0.2), "text": Tuning.BUFF_NAMES[int(ev["kind"])] + "!"})
 			_fx.flash(to3d(ev["pos"], 0.7), pc, 1.4, 0.14)
 			_fx.burst(to3d(ev["pos"], 0.6), pc, 30, 4.0, 0.6, Vector3.UP, 180.0, -3.0, 1.2)
 			_fx.light_pillar(to3d(ev["pos"]), pc, 2.4, 0.3)
@@ -297,6 +327,51 @@ func play_event(ev: Dictionary) -> void:
 			_fx.burst(to3d(ev["pos"], 0.1), Color("#5a4a5e"), 16, 3.0, 0.9, Vector3.UP, 60.0, -10.0, 1.6)
 			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.45, "color": mc, "size": Tuning.METEOR_RADIUS * 1.2})
 			shake(3.0)
+		"clone_pop":
+			_overlay.add_sheet("clone_poof", ev["pos"], 0.0)
+		"bomb_pass":
+			_fx.burst(to3d(ev["pos"], 1.2), Look.BUFF_COLORS[Tuning.Buff.BOMB], 16, 3.0, 0.35)
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.3, "color": Color("#ff8a2a"), "size": 16.0})
+		"bomb":
+			_overlay.add_sheet("bomb_pow", ev["pos"], 0.5)
+			_fx.flash(to3d(ev["pos"], 0.6), Color("#ffb347"), 3.0, 0.2)
+			_fx.burst(to3d(ev["pos"], 0.3), Color("#5a4a5e"), 24, 4.0, 1.0, Vector3.UP, 70.0, -8.0, 1.8)
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.5, "color": Color("#ff8a2a"), "size": Tuning.BOMB_RADIUS})
+			shake(6.0)
+		"nova":
+			var nc: Color = Look.SPELL_COLORS.get(int(ev.get("spell", 0)), Color.WHITE)
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.4, "color": nc, "size": float(ev.get("r", 30.0))})
+			_fx.burst(to3d(ev["pos"], 0.3), nc, 22, 4.5, 0.4, Vector3.UP, 85.0, -4.0, 1.1)
+			_fx.flash(to3d(ev["pos"], 0.4), nc, 1.2, 0.1)
+		"phoenix":
+			var fc := Color("#ff9a3c")
+			_fx.light_pillar(to3d(ev["from"]), fc, 3.0, 0.3)
+			_fx.light_pillar(to3d(ev["pos"]), Color("#ffe14d"), 5.0, 0.6)
+			_fx.burst(to3d(ev["pos"], 0.5), fc, 40, 6.0, 0.9, Vector3.UP, 60.0, 2.0, 1.6)
+			_fx.flash(to3d(ev["pos"], 0.8), Color("#ffe14d"), 2.6, 0.2)
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.6, "color": fc, "size": 40.0})
+			shake(4.0)
+		"meteor_call":
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.0, "color": Color("#ff9a3c"), "text": "운석 소환!"})
+		"frog_spit":
+			var gc: Color = Look.SPELL_COLORS[Tuning.FROG_KIND]
+			_fx.burst(to3d(ev["pos"], 0.4), gc, 14, 3.0, 0.35, Vector3((ev["dir"] as Vector2).x, 0.4, (ev["dir"] as Vector2).y), 30.0)
+		"wind":
+			var wd: Vector2 = ev["dir"]
+			for i in 6:
+				_fx.burst(to3d(Tuning.ARENA_CENTER - wd * 140.0 + wd.orthogonal() * (i - 2.5) * 45.0, 0.6), Color("#e8f6ff"), 8, 7.0, 0.8, Vector3(wd.x, 0.05, wd.y), 10.0, 0.0, 0.9)
+		"rl_turn":
+			shake(1.5)
+		"rl_shot":
+			_overlay.add_effect({"kind": "tracer", "from": Tuning.RL_TAGGER, "to": ev["to"], "life": 0.22, "color": Color.RED})
+			if _tagger:
+				for eye in _tagger_eyes:
+					_fx.flash(eye.global_position, Color("#ff3a2a"), 1.0, 0.08)
+			if not ev.get("blocked", false):
+				_fx.impact(to3d(ev["to"], 0.6), Color("#ff4d3d"), Vector3.ZERO, 1.2)
+				_overlay.add_effect({"kind": "text", "pos": ev["to"], "life": 0.9, "color": Color("#ff6a5a"), "text": "탕!"})
+				if ev["id"] == _me:
+					shake(5.0)
 		"shrink":
 			# 줄어드는 가장자리에서 불똥이 튄다
 			var r := float(ev.get("radius", Tuning.ARENA_RADIUS)) + Tuning.SHRINK_STEP
@@ -342,10 +417,14 @@ func _sync_players(players: Dictionary, roster: Dictionary, delta: float) -> voi
 			continue
 		# 보급 강화: 초인은 크게, 신속은 발밑에 초록 잔상
 		var buff := int(entry.get("bf", Tuning.Buff.NONE))
-		var target_scale := MODEL_SCALE * (GIANT_SCALE if buff == Tuning.Buff.GIANT else 1.0)
+		var target_scale := MODEL_SCALE * float((Tuning.BUFF_BODY.get(buff, [1.0]) as Array)[0])
 		model.scale = model.scale.lerp(Vector3.ONE * target_scale, 1.0 - exp(-delta * 10.0))
 		if buff == Tuning.Buff.HASTE and (flags & PlayerState.FLAG_MOVING) != 0 and randf() < delta * 30.0:
 			_fx.burst(model.position + Vector3(0, 0.1, 0), Look.BUFF_COLORS[Tuning.Buff.HASTE], 2, 0.4, 0.35, Vector3.UP, 40.0, 0.0, 0.8)
+		if buff == Tuning.Buff.BLOAT and randf() < delta * 10.0:   # 비대 저주: 보라 기운
+			_fx.burst(model.position + Vector3(0, 1.4, 0), Look.BUFF_COLORS[Tuning.Buff.BLOAT], 2, 0.8, 0.5, Vector3.UP, 120.0, 1.0, 0.9)
+		if float(entry.get("ms", 1.0)) > 1.2 and (flags & PlayerState.FLAG_MOVING) != 0 and randf() < delta * 30.0:   # 광란: 빨간 잔상
+			_fx.burst(model.position + Vector3(0, 0.3, 0), Color("#ff4d4d"), 2, 0.4, 0.3, Vector3.UP, 40.0, 0.0, 0.8)
 		if buff == Tuning.Buff.GIANT and randf() < delta * 8.0:
 			_fx.burst(model.position + Vector3(0, 0.9, 0), Look.BUFF_COLORS[Tuning.Buff.GIANT], 2, 1.0, 0.4, Vector3.UP, 180.0, 0.0, 0.9)
 		# 밀려나는 중엔 발밑에서 먼지(용암 위면 불똥)가 계속 튄다
@@ -396,7 +475,7 @@ func _sync_arena(frame: Dictionary, delta: float) -> void:
 			var c := to3d(Vector2(p.x, p.y))
 			pools_m.append(Vector3(c.x, c.z, p.z * UNIT))
 		_arena.set_kind(kind, pools_m)
-		_env.background_color = Color("#06030c") if kind == Tuning.Arena.ABYSS else (Color("#061426") if kind == Tuning.Arena.ICE else Color("#2a0806"))
+		_env.background_color = {Tuning.Arena.ABYSS: Color("#06030c"), Tuning.Arena.ICE: Color("#061426"), Tuning.Arena.SLIME: Color("#071a06")}.get(kind, Color("#2a0806"))
 	if kind == Tuning.Arena.SLIME:
 		_bubble_timer -= delta
 		if _bubble_timer <= 0.0:
@@ -431,8 +510,8 @@ func _sync_pickups(pickups: Dictionary) -> void:
 			_pickup_nodes.erase(id)
 
 
-func _make_crate(kind: int) -> Node3D:
-	var c: Color = Look.BUFF_COLORS[kind]
+func _make_crate(_kind: int) -> Node3D:
+	var c := Look.NEUTRAL_CRATE   # 신비 상자: 열기 전엔 다 같은 색 (위에 "?")
 	var root := Node3D.new()
 	MeshKit.add(root, MeshKit.box(Vector3(0.42, 0.42, 0.42)), Vector3.ZERO, MeshKit.toon_material(Color("#8a5a33")))
 	MeshKit.add(root, MeshKit.box(Vector3(0.46, 0.1, 0.46)), Vector3(0, 0.08, 0), MeshKit.glow_material(c))
@@ -471,6 +550,218 @@ func _sync_meteors(meteors: Dictionary) -> void:
 		if not meteors.has(id):
 			_meteor_nodes[id].queue_free()
 			_meteor_nodes.erase(id)
+
+
+# ─────────────────────────── M11·M12: 분신 · 폭탄 · 구슬 · 개구리 · 술래 ───────────────────────────
+
+## 그림자 분신: 주인과 똑같은 마법사 (같은 색·모자, 주인 자세를 그대로 따라 한다)
+func _sync_clones(frame: Dictionary, roster: Dictionary, delta: float) -> void:
+	var clones: Dictionary = frame.get("cl", {})
+	var players: Dictionary = frame.get("p", {})
+	for id: int in clones:
+		var c: Dictionary = clones[id]
+		var owner_id := int(c["o"])
+		var owner: Dictionary = players.get(owner_id, {})
+		if owner.is_empty():
+			continue
+		var model: WizardModel = _clone_models.get(id)
+		if model == null:
+			model = WizardModel.new(Look.player_color(roster, owner_id), Look.hat_style(int(roster.get(owner_id, {}).get("lk", 0))))
+			model.scale = Vector3.ONE * MODEL_SCALE
+			model.motion = MOTION_MOBILE if _follow else 1.0
+			_players_root.add_child(model)
+			_clone_models[id] = model
+		var fake := owner.duplicate()
+		fake["pos"] = c["pos"]
+		model.position = to3d(c["pos"])
+		_snap_to_pixel(model)
+		model.update_state(fake, delta)
+	for id: int in _clone_models.keys():
+		if not clones.has(id):
+			_clone_models[id].queue_free()
+			_clone_models.erase(id)
+
+
+## 머리 위 폭탄(심지 불꽃이 끝으로 갈수록 빨리 깜빡) + 화염 구슬 증강
+func _sync_extras(frame: Dictionary, roster: Dictionary, delta: float) -> void:
+	var players: Dictionary = frame.get("p", {})
+	# 폭탄
+	for id: int in players:
+		var e: Dictionary = players[id]
+		var has_bomb := int(e.get("bf", 0)) == Tuning.Buff.BOMB and (int(e["fl"]) & PlayerState.FLAG_ALIVE) != 0
+		var node: Node3D = _bomb_nodes.get(id)
+		if not has_bomb:
+			if node:
+				node.queue_free()
+				_bomb_nodes.erase(id)
+			continue
+		if node == null:
+			node = Node3D.new()
+			MeshKit.add(node, MeshKit.sphere(0.34, 10), Vector3.ZERO, MeshKit.toon_material(Color("#26222e")))
+			MeshKit.add(node, MeshKit.cylinder(0.05, 0.05, 0.14, 6), Vector3(0, 0.27, 0), MeshKit.toon_material(Color("#8a8098")))
+			var spark := MeshKit.add(node, MeshKit.sphere(0.07, 6), Vector3(0, 0.38, 0), MeshKit.glow_material(Color("#ffd84d")))
+			spark.name = "Spark"
+			spark.add_child(Fx3D.trail(Color("#ff9a3c")))
+			var light := OmniLight3D.new()
+			light.name = "Light"
+			light.light_color = Color("#ff5a2a")
+			light.omni_range = 2.0
+			node.add_child(light)
+			_projectiles_root.add_child(node)
+			_bomb_nodes[id] = node
+		var model: WizardModel = _models.get(id)
+		var height := 2.2 * (model.scale.y / MODEL_SCALE if model else 1.0)
+		node.position = to3d(e["pos"], height)
+		var left := float(e.get("bt", 0.0))
+		var rate := 3.0 if left > 3.0 else (7.0 if left > 1.5 else 14.0)
+		var on := fmod(Time.get_ticks_msec() / 1000.0 * rate, 1.0) < 0.5
+		(node.get_node("Light") as OmniLight3D).light_energy = 2.2 if on else 0.4
+		node.scale = Vector3.ONE * (1.0 + (0.18 if on and left < 1.5 else 0.0))
+		var sec := ceili(left)
+		if id == _me and sec != int(_last_bomb_second.get(id, -1)):
+			Sfx.play("tick", -2.0, 1.0 + (3 - mini(sec, 3)) * 0.15)
+		_last_bomb_second[id] = sec
+	# 화염 구슬: 호스트와 같은 각도 공식 (틱 기준). 화면 시계로 부드럽게 돌리고 크게 어긋나면 맞춘다
+	var ft := float(frame.get("t", 0))
+	_orb_tick += delta * Tuning.TICK_RATE
+	if absf(_orb_tick - ft) > 10.0:
+		_orb_tick = ft
+	for id: int in players:
+		var e: Dictionary = players[id]
+		var augs: Array = roster.get(id, {}).get("au", [])
+		var show := Tuning.Aug.ORBS in augs and (int(e["fl"]) & PlayerState.FLAG_ALIVE) != 0 and int(frame.get("ph", 0)) == Tuning.Phase.FIGHT
+		var node: Node3D = _orb_nodes.get(id)
+		if not show:
+			if node:
+				node.queue_free()
+				_orb_nodes.erase(id)
+			continue
+		if node == null:
+			node = Node3D.new()
+			for i in Tuning.ORB_COUNT:
+				var orb := MeshKit.add(node, MeshKit.sphere(0.16, 8), Vector3.ZERO, MeshKit.glow_material(Color("#ffb347")))
+				orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				orb.add_child(Fx3D.fire_trail())
+				var l := OmniLight3D.new()
+				l.light_color = Color("#ff7a1a")
+				l.omni_range = 1.4
+				orb.add_child(l)
+			_projectiles_root.add_child(node)
+			_orb_nodes[id] = node
+		var pts := Sim.orb_positions(e["pos"], _orb_tick)
+		for i in pts.size():
+			(node.get_child(i) as Node3D).position = to3d(pts[i], 0.6)
+
+
+## 독개구리: 용암(독 늪) 위 바위에 앉아 있다. 조준하는 동안 볼이 부풀고 노리는 쪽을 본다
+func _sync_frogs(frogs: Array, delta: float) -> void:
+	if frogs.size() != _frog_nodes.size():
+		for n in _frog_nodes:
+			n.queue_free()
+		_frog_nodes.clear()
+		for i in frogs.size():
+			var frog := _make_frog()
+			_viewport.add_child(frog)
+			_frog_nodes.append(frog)
+	for i in frogs.size():
+		var f: Array = frogs[i]
+		var node := _frog_nodes[i]
+		node.position = to3d(f[0], -0.05)
+		var charge := float(f[1])
+		var aim: Vector2 = f[2]
+		var look := aim - (f[0] as Vector2) if charge >= 0.0 else Tuning.ARENA_CENTER - (f[0] as Vector2)
+		var yaw := atan2(look.x, look.y)
+		var body: Node3D = node.get_node("Body")
+		body.rotation.y = lerp_angle(body.rotation.y, yaw, 1.0 - exp(-delta * 10.0))
+		var throat: Node3D = node.get_node("Body/Throat")
+		var puff := 0.0 if charge < 0.0 else 1.0 - clampf(charge / Tuning.FROG_CHARGE, 0.0, 1.0)
+		throat.scale = Vector3.ONE * (0.4 + puff * 1.3 + (sin(Time.get_ticks_msec() / 60.0) * 0.1 if puff > 0.0 else 0.0))
+		body.scale = Vector3(1.0, 1.0 - puff * 0.15, 1.0)
+
+
+func _make_frog() -> Node3D:
+	var root := Node3D.new()
+	MeshKit.add(root, MeshKit.cylinder(0.75, 0.95, 0.5, 10), Vector3(0, -0.2, 0), MeshKit.toon_material(Color("#3a3446")))
+	var body := Node3D.new()
+	body.name = "Body"
+	root.add_child(body)
+	var green := Color("#5fbf3a")
+	var torso := MeshKit.add(body, MeshKit.sphere(0.55, 12), Vector3(0, 0.45, 0), MeshKit.toon_material(green))
+	torso.scale = Vector3(1.0, 0.7, 1.1)
+	MeshKit.add(body, MeshKit.sphere(0.4, 10), Vector3(0, 0.38, 0.3), MeshKit.toon_material(Color("#c8f08a")))
+	for side in [-1.0, 1.0]:
+		MeshKit.add(body, MeshKit.sphere(0.17, 8), Vector3(side * 0.25, 0.85, 0.25), MeshKit.toon_material(Color.WHITE))
+		MeshKit.add(body, MeshKit.sphere(0.08, 6), Vector3(side * 0.27, 0.88, 0.38), MeshKit.toon_material(Color("#1a1420"), false))
+		var leg := MeshKit.add(body, MeshKit.sphere(0.22, 8), Vector3(side * 0.5, 0.2, -0.1), MeshKit.toon_material(green.darkened(0.15)))
+		leg.scale = Vector3(0.8, 0.6, 1.4)
+	var throat := Node3D.new()
+	throat.name = "Throat"
+	throat.position = Vector3(0, 0.32, 0.45)
+	body.add_child(throat)
+	MeshKit.add(throat, MeshKit.sphere(0.22, 10), Vector3.ZERO, MeshKit.glow_material(Color("#b6ff6a")))
+	root.scale = Vector3.ONE * 1.15
+	return root
+
+
+## 무궁화 꽃이 피었습니다: 아레나 위쪽 바깥의 거대한 술래 석상. 등 돌림 → 돌아봄(눈이 빨갛게) → 지켜봄
+func _sync_tagger(frame: Dictionary, delta: float) -> void:
+	var on := int(frame.get("ak", 0)) == Tuning.Arena.REDLIGHT
+	if not on:
+		if _tagger:
+			_tagger.queue_free()
+			_tagger = null
+			_tagger_eyes.clear()
+		return
+	if _tagger == null:
+		_build_tagger()
+	var rl: Array = frame.get("rl", [0, 0.0, 1.0])
+	var state := int(rl[0]) if int(frame.get("ph", 0)) == Tuning.Phase.FIGHT else 0
+	var goal := WATCH_YAW + PI if state == 0 else WATCH_YAW   # 지켜볼 때 = 아레나(왼쪽)와 화면 쪽을 본다
+	_tagger_yaw = move_toward(_tagger_yaw, goal, delta * PI / Tuning.RL_TURN)
+	(_tagger.get_node("Turn") as Node3D).rotation.y = _tagger_yaw
+	var watching := state == 2
+	var glow := 1.0 if watching else (0.5 if state == 1 else 0.0)
+	for eye in _tagger_eyes:
+		eye.visible = glow > 0.0
+		eye.scale = Vector3.ONE * (0.6 + glow * 0.6)
+	_tagger_light.light_energy = 2.5 * glow
+
+
+const WATCH_YAW := -PI / 2.0 + 0.7   ## 술래가 지켜볼 때 몸 방향 (왼쪽 아레나 + 살짝 화면 쪽)
+
+
+func _build_tagger() -> void:
+	_tagger = Node3D.new()
+	_tagger.position = to3d(Tuning.RL_TAGGER, -0.3)
+	_viewport.add_child(_tagger)
+	var stone := Color("#9c8f7d")
+	var dark := Color("#6e6455")
+	MeshKit.add(_tagger, MeshKit.cylinder(1.3, 1.6, 0.6, 12), Vector3(0, 0.0, 0), MeshKit.toon_material(dark))
+	var turn := Node3D.new()
+	turn.name = "Turn"
+	turn.rotation.y = WATCH_YAW + PI
+	_tagger.add_child(turn)
+	# 몸통 (넓은 기둥) + 둥근 머리 + 돌 갓 (장승 느낌의 독창적인 석상)
+	MeshKit.add(turn, MeshKit.cylinder(0.75, 0.95, 2.4, 12), Vector3(0, 1.5, 0), MeshKit.toon_material(stone))
+	MeshKit.add(turn, MeshKit.sphere(0.85, 14), Vector3(0, 3.3, 0), MeshKit.toon_material(stone.lightened(0.08)))
+	MeshKit.add(turn, MeshKit.cylinder(1.25, 1.25, 0.18, 14), Vector3(0, 4.05, 0), MeshKit.toon_material(dark))
+	MeshKit.add(turn, MeshKit.cylinder(0.45, 0.7, 0.5, 12), Vector3(0, 4.35, 0), MeshKit.toon_material(dark))
+	# 뒤통수 무늬 (등 돌렸을 때 보이는 쪽)
+	MeshKit.add(turn, MeshKit.box(Vector3(0.9, 0.12, 0.1)), Vector3(0, 3.3, -0.82), MeshKit.toon_material(dark))
+	# 얼굴: 눈썹 + 큰 눈(지켜볼 때 빨갛게) + 입
+	for side in [-1.0, 1.0]:
+		MeshKit.add(turn, MeshKit.box(Vector3(0.36, 0.08, 0.1)), Vector3(side * 0.32, 3.6, 0.8), MeshKit.toon_material(dark))
+		MeshKit.add(turn, MeshKit.sphere(0.16, 8), Vector3(side * 0.32, 3.38, 0.78), MeshKit.toon_material(Color("#1a1420"), false))
+		var eye := MeshKit.add(turn, MeshKit.sphere(0.13, 8), Vector3(side * 0.32, 3.38, 0.86), MeshKit.glow_material(Color("#ff2a1a")))
+		eye.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_tagger_eyes.append(eye)
+	MeshKit.add(turn, MeshKit.box(Vector3(0.5, 0.08, 0.1)), Vector3(0, 2.95, 0.8), MeshKit.toon_material(dark))
+	_tagger_light = OmniLight3D.new()
+	_tagger_light.light_color = Color("#ff2a1a")
+	_tagger_light.omni_range = 6.0
+	_tagger_light.position = Vector3(0, 3.4, 1.5)
+	turn.add_child(_tagger_light)
+	_tagger_yaw = WATCH_YAW + PI
 
 
 func _make_projectile(kind: int) -> Node3D:

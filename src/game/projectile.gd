@@ -14,3 +14,6 @@ var life: float                ## 남은 시간 (초)
 var homing_target := 0         ## 유도탄이 쫓는 플레이어
 var turn_rate := 0.0           ## 유도탄 회전 속도 (라디안/초)
 var dead := false
+var blast := false             ## 폭발 화염구 증강: 맞거나 사라질 때 주변 폭발
+var pierce := false            ## 관통 화염구 증강: 사람을 뚫고 지나간다
+var hit_ids: Array[int] = []   ## 관통: 이미 맞힌 사람 (두 번 안 맞게)

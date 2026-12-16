@@ -15,7 +15,8 @@ signal remove_bot_requested
 signal bot_level_requested            ## 봇 난이도 바꾸기 (쉬움 → 보통 → 어려움 → 쉬움)
 signal rematch_requested              ## 경기 결과 화면에서 "한 판 더" (방장)
 signal invite_requested               ## 온라인 방 대기실에서 "초대 링크 복사" (방장)
-signal buy_requested(spell: int, branch: int)
+signal card_requested(index: int)
+signal reroll_requested
 signal leave_requested
 
 const FONT_SMALL := 9
@@ -28,6 +29,10 @@ var _phase: Label
 var _board: Label
 var _feed: Label
 var _announce: Label
+var _chant: Label                     ## 무궁화 꽃이 피었습니다: 술래가 외치는 글자
+var _banner: Label                    ## 연속 처치·결투 같은 큰 띠 (모두에게)
+var _banner_age := 99.0
+var _flash: ColorRect                 ## 처치 순간 화면 번쩍
 var _hint: Label
 var _controls: Label
 var _stall: Label
@@ -74,6 +79,25 @@ func _ready() -> void:
 	_announce.offset_bottom = -20
 	_announce.pivot_offset = Vector2(300, 20)
 	_announce.add_theme_constant_override("outline_size", 6)
+
+	_chant = _top_label(FONT_BIG, HORIZONTAL_ALIGNMENT_CENTER, 34)
+	_chant.add_theme_constant_override("outline_size", 6)
+
+	_banner = _label(FONT_BIG)
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_banner.offset_left = -300
+	_banner.offset_right = 300
+	_banner.offset_top = -100
+	_banner.offset_bottom = -70
+	_banner.pivot_offset = Vector2(300, 15)
+	_banner.add_theme_constant_override("outline_size", 6)
+
+	_flash = ColorRect.new()
+	_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flash.color = Color(1, 1, 1, 0)
+	add_child(_flash)
 
 	_hint = _label(FONT_NORMAL)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -202,11 +226,15 @@ func _ready() -> void:
 
 	_shop = ShopPanel.new()
 	_shop.visible = false
-	_shop.buy_requested.connect(func(spell: int, branch: int) -> void: buy_requested.emit(spell, branch))
+	_shop.card_requested.connect(func(index: int) -> void: card_requested.emit(index))
+	_shop.reroll_requested.connect(func() -> void: reroll_requested.emit())
 	add_child(_shop)
-	_shop.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_shop.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_shop.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_shop.set_anchors_preset(Control.PRESET_CENTER)
+	var shop_size := _shop.custom_minimum_size
+	_shop.offset_left = -shop_size.x / 2.0
+	_shop.offset_right = shop_size.x / 2.0
+	_shop.offset_top = -shop_size.y / 2.0 - 8.0
+	_shop.offset_bottom = shop_size.y / 2.0 - 8.0
 
 	_pause = PauseMenu.new()
 	_pause.leave_requested.connect(func() -> void: leave_requested.emit())
@@ -253,6 +281,12 @@ func _process(delta: float) -> void:
 	var pop := clampf(1.0 - _announce_age / 0.15, 0.0, 1.0)
 	_announce.scale = Vector2.ONE * (1.0 + pop * 0.3)
 	_announce.modulate.a = clampf(2.0 - _announce_age / 1.0, 0.0, 1.0)
+	_banner_age += delta
+	var bpop := clampf(1.0 - _banner_age / 0.2, 0.0, 1.0)
+	_banner.scale = Vector2.ONE * (1.0 + bpop * 0.6)
+	_banner.rotation = sin(_banner_age * 18.0) * 0.04 * bpop
+	_banner.modulate.a = clampf(2.6 - _banner_age / 0.9, 0.0, 1.0)
+	_flash.color.a = maxf(0.0, _flash.color.a - delta * 3.0)
 	# 처치 알림: 몇 초 뒤 사라진다
 	for line in _feed_lines:
 		line["age"] += delta
@@ -286,7 +320,10 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 	_spell_bar.set_state(mine, my_info.get("sp", {}), my_info.get("br", {}))
 	_shop.visible = phase == Tuning.Phase.SHOP and not my_info.is_empty()
 	if _shop.visible:
-		_shop.refresh(my_info.get("sp", {}), my_info.get("g", 0), my_info.get("br", {}))
+		_shop.refresh(my_info)
+	else:
+		_shop.closed()
+	_update_chant(frame, phase)
 
 	# 카운트다운 숫자
 	if phase == Tuning.Phase.COUNTDOWN:
@@ -304,8 +341,12 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 	var arena := int(frame.get("ak", 0))
 	if phase == Tuning.Phase.COUNTDOWN and arena != Tuning.Arena.NORMAL:
 		_hint.text = Tuning.ARENA_INTRO[arena]
+	elif not dead and int(mine.get("bf", 0)) == Tuning.Buff.BOMB:
+		_hint.text = "폭탄! 다른 사람에게 닿아서 넘기세요 %d초" % ceili(float(mine.get("bt", 0.0)))
 	elif not dead and int(mine.get("bf", 0)) != Tuning.Buff.NONE:
 		_hint.text = "%s! %d초" % [Tuning.BUFF_NAMES[int(mine["bf"])], ceili(float(mine.get("bt", 0.0)))]
+	elif not dead and phase == Tuning.Phase.FIGHT and arena == Tuning.Arena.ICE and int((frame.get("wn", [0]) as Array)[0]) == 1:
+		_hint.text = "바람이 불어와요! 버틸 준비"
 	if phase == Tuning.Phase.MATCH_END and not is_host:
 		_hint.text = "방장이 '한 판 더'를 누르면 바로 다음 경기가 시작돼요"
 	elif _invite_button.visible and _invite_text != "":
@@ -329,12 +370,39 @@ func on_event(ev: Dictionary, roster: Dictionary, me: int) -> void:
 		"shrink":
 			_push_feed("아레나가 줄어들어요!")
 		"supply":
-			_push_feed("보급 상자가 떨어져요! (%s)" % Tuning.BUFF_NAMES[int(ev["kind"])])
+			_push_feed("신비 상자가 떨어져요! 뭐가 들었을까?")
 		"pickup":
+			var kind := int(ev["kind"])
+			var lucky := "행운! " if ev.get("lucky", false) else ""
 			if ev["id"] == me:
-				announce("%s! " % Tuning.BUFF_NAMES[int(ev["kind"])] + ["", "크게, 세게!", "빠르게!", "3초 반사막!"][int(ev["kind"])])
+				announce("%s%s! %s" % [lucky, Tuning.BUFF_NAMES[kind], Look.BUFF_ANNOUNCE[kind]], Look.BUFF_COLORS[kind])
 			else:
-				_push_feed("%s가 %s 획득!" % [_name(roster, ev["id"]), Tuning.BUFF_NAMES[int(ev["kind"])]])
+				_push_feed("%s 상자 → %s%s!" % [_name(roster, ev["id"]), lucky, Tuning.BUFF_NAMES[kind]])
+		"bomb_pass":
+			if ev["to"] == me:
+				announce("폭탄이 넘어왔다! 빨리 넘겨요!", Look.BUFF_COLORS[Tuning.Buff.BOMB])
+			elif ev["from"] == me:
+				announce("폭탄 넘기기 성공!", Look.BUFF_COLORS[Tuning.Buff.HASTE])
+		"bomb":
+			_push_feed("펑! %s의 폭탄이 터졌어요" % _name(roster, ev["id"]))
+		"wind":
+			_push_feed("돌풍이 불어요!")
+		"rl_turn":
+			announce("멈춰!", Color("#ff4d4d"))
+		"rl_shot":
+			if ev["id"] == me and not ev.get("blocked", false):
+				announce("탕! 움직이면 안 돼요", Color("#ff4d4d"))
+				_flash_screen(Color(1, 0.2, 0.2, 0.35))
+		"phoenix":
+			show_banner("%s 불사조 부활!" % _name(roster, ev["id"]), Color("#ffb347"))
+		"duel":
+			show_banner("결투! %s vs %s" % [_name(roster, ev["a"]), _name(roster, ev["b"])], Color("#ff6a3d"))
+		"buy":
+			if ev["id"] == me and ev.has("aug"):
+				var tier := int(ev.get("tier", 0))
+				announce(Tuning.AUGMENTS[int(ev["aug"])]["name"] + "!", Look.TIER_COLORS[tier])
+				if tier == 2:
+					_flash_screen(Color(1, 0.85, 1, 0.3))
 		"meteor":
 			if not _meteor_warned:
 				_meteor_warned = true
@@ -352,16 +420,59 @@ func on_event(ev: Dictionary, roster: Dictionary, me: int) -> void:
 			if by != 0 and by != ev["id"]:
 				_push_feed("%s가 %s를 %s" % [_name(roster, by), victim, how])
 			else:
-				_push_feed("%s 용암에 빠짐" % victim)
+				_push_feed("%s 탈락" % victim)
+			var multi := int(ev.get("multi", 0))
+			if multi >= 2 and by != 0:   # 연속 처치: 모두에게 큰 띠
+				show_banner("%s %s" % [_name(roster, by), MULTI_NAMES[mini(multi, MULTI_NAMES.size() - 1)]], MULTI_COLORS[mini(multi, MULTI_COLORS.size() - 1)])
+			elif ev.get("first", false) and by != 0:
+				show_banner("첫 처치! %s" % _name(roster, by), Color("#ffd84d"))
 			if ev["id"] == me:
-				announce("탈락! %s가 밀었어요" % _name(roster, by) if by != 0 and by != me else "탈락!")
+				announce("탈락! %s가 밀었어요" % _name(roster, by) if by != 0 and by != me else "탈락!", Color("#ff6a6a"))
 			elif by == me:
-				announce("처치! +%dG" % Tuning.GOLD_KILL)
+				announce("처치! +%dG" % Tuning.GOLD_KILL, Color("#ffd84d"))
+				_flash_screen(Color(1, 0.95, 0.7, 0.28))
 
 
-func announce(text: String) -> void:
+const MULTI_NAMES := ["", "", "더블 킬!", "트리플 킬!", "쿼드라 킬!", "펜타 킬!!"]
+const MULTI_COLORS := [Color.WHITE, Color.WHITE, Color("#ffd84d"), Color("#ff9a3c"), Color("#ff4d6a"), Color("#e07dff")]
+const CHANT := "무궁화 꽃이 피었습니다"
+
+
+func announce(text: String, color: Color = Color.WHITE) -> void:
 	_announce.text = text
+	_announce.add_theme_color_override("font_color", color)
 	_announce_age = 0.0
+
+
+## 화면 위쪽 큰 띠 (연속 처치·결투·부활). 모두에게 보인다
+func show_banner(text: String, color: Color) -> void:
+	_banner.text = text
+	_banner.add_theme_color_override("font_color", color)
+	_banner_age = 0.0
+	Sfx.play("fanfare", -2.0)
+
+
+func _flash_screen(color: Color) -> void:
+	_flash.color = color
+
+
+## 무궁화 맵: 술래가 등 돌린 동안 "무궁화 꽃이 피었습니다"가 한 글자씩, 돌아보면 빨간 "멈춰!"
+func _update_chant(frame: Dictionary, phase: int) -> void:
+	var rl: Array = frame.get("rl", [])
+	if phase != Tuning.Phase.FIGHT or int(frame.get("ak", 0)) != Tuning.Arena.REDLIGHT or rl.size() < 3:
+		_chant.text = ""
+		return
+	match int(rl[0]):
+		0:
+			var k := 1.0 - float(rl[1]) / maxf(float(rl[2]), 0.01)
+			_chant.text = CHANT.substr(0, ceili(k * CHANT.length()))
+			_chant.add_theme_color_override("font_color", Color("#7dffb0"))
+		1:
+			_chant.text = CHANT
+			_chant.add_theme_color_override("font_color", Color("#ffd84d"))
+		_:
+			_chant.text = "지켜보는 중... 움직이지 마!"
+			_chant.add_theme_color_override("font_color", Color("#ff4d4d"))
 
 
 func _push_feed(text: String) -> void:

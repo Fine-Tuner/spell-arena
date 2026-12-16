@@ -14,6 +14,7 @@ const SPELL_COLORS := {
 	Tuning.Spell.HOMING: Color("#c77dff"),
 	Tuning.Spell.REFLECT: Color("#59c8ff"),
 	Tuning.Spell.BLINK: Color("#7dffd8"),
+	Tuning.FROG_KIND: Color("#9dff3a"),   # 독개구리 침
 }
 
 ## 치명타(강타) 연출: 금색 별 + 큰 숫자. 번개(연노랑)와 헷갈리지 않게 더 진한 금색
@@ -52,8 +53,143 @@ static func font_for(size: int) -> Font:
 	return FONT_BOLD if size >= 22 else FONT
 
 
-## 보급 강화 색 (상자·빛·알림): 초인 빨강, 신속 초록, 보호막 파랑 (Tuning.Buff 순서)
-const BUFF_COLORS := [Color.WHITE, Color("#ff5a5a"), Color("#59ffb0"), Color("#59c8ff")]
+## 보급 강화 색 (빛·알림, Tuning.Buff 순서): 초인 빨강, 신속 초록, 보호막 파랑, 분신 보라, 비대 독보라,
+## 꼬마 분홍, 거꾸로 노랑, 바나나 노랑, 폭탄 주황, 꽝 회색
+const BUFF_COLORS := [Color.WHITE, Color("#ff5a5a"), Color("#59ffb0"), Color("#59c8ff"), Color("#9b6bff"),
+	Color("#b04dff"), Color("#ff9ad5"), Color("#ffe14d"), Color("#ffe066"), Color("#ff8a2a"), Color("#9a96a8")]
+## 상자를 먹은 사람에게 보여 줄 한 줄 설명
+const BUFF_ANNOUNCE := ["", "크게, 세게!", "빠르게!", "3초 반사막!", "분신술! 같이 쏴요", "앗, 몸이 커졌다...",
+	"작아졌다! 잘 날아가요", "조작이 거꾸로!", "미끌미끌~", "폭탄! 다른 사람에게 닿아서 넘기세요", "꽝! 아무것도 없다"]
+const NEUTRAL_CRATE := Color("#ffd84d")   ## 신비 상자는 열기 전엔 다 같은 색
+
+## 카드 등급 색: 실버·골드·프리즘(무지개). 스킬 카드는 하늘색
+const TIER_COLORS := [Color("#c9d3e0"), Color("#ffcf3d"), Color("#e07dff")]
+const SPELL_CARD_COLOR := Color("#7dd8ff")
+
+
+static func card_color(card: Dictionary, t: float) -> Color:
+	if str(card.get("k", "")) != "au":
+		return SPELL_CARD_COLOR if card.get("k") == "sp" else TIER_COLORS[0].lerp(SPELL_CARD_COLOR, 0.4)
+	var tier := int(card.get("tier", 0))
+	if tier == 2:
+		return Color.from_hsv(fmod(t * 0.35, 1.0), 0.55, 1.0)
+	return TIER_COLORS[tier]
+
+
+static func card_label(card: Dictionary) -> String:
+	match str(card.get("k", "")):
+		"sp":
+			return "새 스킬"
+		"up":
+			return "스킬 강화"
+	return "%s 증강" % Tuning.TIER_NAMES[int(card.get("tier", 0))]
+
+
+static func card_title(card: Dictionary) -> String:
+	var k := str(card.get("k", ""))
+	if k == "au":
+		return Tuning.AUGMENTS[int(card["a"])]["name"]
+	var spell := int(card["s"])
+	if k == "up" and int(card.get("b", 0)) > 0:
+		return Tuning.branch_name(spell, int(card["b"]))
+	return Tuning.SPELLS[spell]["name"]
+
+
+static func card_desc(card: Dictionary) -> String:
+	var k := str(card.get("k", ""))
+	if k == "au":
+		return Tuning.AUGMENTS[int(card["a"])]["desc"]
+	var spell := int(card["s"])
+	if k == "sp":
+		return "%s\n[%s] 키" % [SPELL_DESCRIPTIONS.get(spell, ""), Controls.SPELL_KEY_LABELS.get(spell, "")]
+	var b := int(card.get("b", 0))
+	return "%s 레벨 업\n%s" % [Tuning.SPELLS[spell]["name"], Tuning.BRANCHES[spell][b - 1]["desc"] if b > 0 else "위력·쿨다운 강화"]
+
+
+## 증강 아이콘 (도형으로). center 기준, size = 칸 크기
+static func draw_aug_icon(ci: CanvasItem, aug: int, center: Vector2, size: float) -> void:
+	var s := size * 0.5
+	var c: Color = TIER_COLORS[int(Tuning.AUGMENTS[aug]["tier"])]
+	match aug:
+		Tuning.Aug.TRIPLE:
+			for a in [-0.45, 0.0, 0.45]:
+				ci.draw_circle(center + Vector2.from_angle(a - PI / 2) * s * 0.5, s * 0.22, SPELL_COLORS[Tuning.Spell.FIREBALL])
+		Tuning.Aug.FIRE_BLAST:
+			ci.draw_circle(center, s * 0.35, SPELL_COLORS[Tuning.Spell.FIREBALL])
+			for i in 8:
+				var d := Vector2.from_angle(TAU * i / 8.0)
+				ci.draw_line(center + d * s * 0.5, center + d * s * 0.85, Color("#ffe14d"), 1.5)
+		Tuning.Aug.PIERCE:
+			ci.draw_line(center + Vector2(-s * 0.8, 0), center + Vector2(s * 0.8, 0), SPELL_COLORS[Tuning.Spell.FIREBALL], 2.0)
+			ci.draw_circle(center + Vector2(s * 0.5, 0), s * 0.25, SPELL_COLORS[Tuning.Spell.FIREBALL])
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.15, -s * 0.5), Vector2(s * 0.2, s)), Color(1, 1, 1, 0.6), false, 1.0)
+		Tuning.Aug.CHAIN:
+			draw_spell_icon(ci, Tuning.Spell.LIGHTNING, center + Vector2(-s * 0.3, 0), size * 0.8)
+			draw_spell_icon(ci, Tuning.Spell.LIGHTNING, center + Vector2(s * 0.35, s * 0.1), size * 0.6)
+		Tuning.Aug.TWIN_HOMING:
+			draw_spell_icon(ci, Tuning.Spell.HOMING, center + Vector2(-s * 0.3, -s * 0.15), size * 0.6)
+			draw_spell_icon(ci, Tuning.Spell.HOMING, center + Vector2(s * 0.3, s * 0.2), size * 0.6)
+		Tuning.Aug.BLINK_NOVA:
+			draw_spell_icon(ci, Tuning.Spell.BLINK, center, size * 0.7)
+			ci.draw_arc(center, s * 0.8, 0, TAU, 20, SPELL_COLORS[Tuning.Spell.BLINK], 1.5)
+		Tuning.Aug.SPIKE_SHIELD:
+			draw_spell_icon(ci, Tuning.Spell.REFLECT, center, size * 0.8)
+			for i in 6:
+				var d := Vector2.from_angle(TAU * i / 6.0)
+				ci.draw_line(center + d * s * 0.55, center + d * s * 0.9, Color.WHITE, 1.0)
+		Tuning.Aug.VAMP:
+			ci.draw_circle(center + Vector2(0, s * 0.2), s * 0.4, Color("#ff3d5a"))
+			ci.draw_colored_polygon(PackedVector2Array([center + Vector2(0, -s * 0.7), center + Vector2(-s * 0.38, s * 0.1), center + Vector2(s * 0.38, s * 0.1)]), Color("#ff3d5a"))
+		Tuning.Aug.HEAVY:
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.6, -s * 0.2), Vector2(s * 1.2, s * 0.6)), Color("#8a8098"))
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.3, -s * 0.5), Vector2(s * 0.6, s * 0.35)), Color("#a8a0b8"))
+		Tuning.Aug.SWIFT:
+			for i in 3:
+				ci.draw_line(center + Vector2(-s * 0.7, -s * 0.4 + i * s * 0.4), center + Vector2(s * 0.5 - i * s * 0.2, -s * 0.4 + i * s * 0.4), Color("#7dffd8"), 1.5)
+		Tuning.Aug.CRIT_UP:
+			var pts := PackedVector2Array()
+			for i in 10:
+				pts.append(center + Vector2.from_angle(TAU * i / 10.0 - PI / 2) * (s * 0.8 if i % 2 == 0 else s * 0.35))
+			ci.draw_colored_polygon(pts, CRIT_COLOR)
+		Tuning.Aug.TIME_WARP:
+			ci.draw_arc(center, s * 0.65, 0, TAU, 20, Color("#7dd8ff"), 1.5)
+			ci.draw_line(center, center + Vector2(0, -s * 0.5), Color.WHITE, 1.5)
+			ci.draw_line(center, center + Vector2(s * 0.35, 0), Color.WHITE, 1.5)
+		Tuning.Aug.FRENZY:
+			ci.draw_circle(center, s * 0.5, Color("#ff4d4d"))
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.3, -s * 0.15), Vector2(s * 0.2, s * 0.2)), Color.BLACK)
+			ci.draw_rect(Rect2(center + Vector2(s * 0.1, -s * 0.15), Vector2(s * 0.2, s * 0.2)), Color.BLACK)
+		Tuning.Aug.LAVA_BOOTS:
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.3, -s * 0.6), Vector2(s * 0.4, s * 0.8)), Color("#8a5a33"))
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.3, s * 0.1), Vector2(s * 0.8, s * 0.35)), Color("#8a5a33"))
+			ci.draw_line(center + Vector2(-s * 0.6, s * 0.6), center + Vector2(s * 0.7, s * 0.6), Color("#ff7a1a"), 2.0)
+		Tuning.Aug.LAST_STAND:
+			ci.draw_circle(center + Vector2(-s * 0.22, -s * 0.1), s * 0.3, Color("#ff4d4d"))
+			ci.draw_circle(center + Vector2(s * 0.22, -s * 0.1), s * 0.3, Color("#ff4d4d"))
+			ci.draw_colored_polygon(PackedVector2Array([center + Vector2(-s * 0.5, 0), center + Vector2(s * 0.5, 0), center + Vector2(0, s * 0.6)]), Color("#ff4d4d"))
+			ci.draw_polyline(PackedVector2Array([center + Vector2(0, -s * 0.3), center + Vector2(-s * 0.1, 0), center + Vector2(s * 0.1, s * 0.15), center + Vector2(0, s * 0.45)]), Color.BLACK, 1.0)
+		Tuning.Aug.METEOR_CALL:
+			ci.draw_line(center + Vector2(s * 0.7, -s * 0.7), center, Color("#ff7a1a"), 3.0)
+			ci.draw_circle(center + Vector2(-s * 0.1, s * 0.1), s * 0.38, Color("#5a4a5e"))
+			ci.draw_circle(center + Vector2(-s * 0.18, s * 0.02), s * 0.15, Color("#ff9a3c"))
+		Tuning.Aug.ORBS:
+			ci.draw_arc(center, s * 0.6, 0, TAU, 20, Color(1, 0.6, 0.2, 0.5), 1.0)
+			ci.draw_circle(center + Vector2(s * 0.6, 0), s * 0.22, SPELL_COLORS[Tuning.Spell.FIREBALL])
+			ci.draw_circle(center - Vector2(s * 0.6, 0), s * 0.22, SPELL_COLORS[Tuning.Spell.FIREBALL])
+			ci.draw_circle(center, s * 0.18, Color.WHITE)
+		Tuning.Aug.PHOENIX:
+			ci.draw_colored_polygon(PackedVector2Array([center + Vector2(0, -s * 0.2), center + Vector2(-s * 0.85, -s * 0.6), center + Vector2(-s * 0.4, s * 0.2)]), Color("#ff9a3c"))
+			ci.draw_colored_polygon(PackedVector2Array([center + Vector2(0, -s * 0.2), center + Vector2(s * 0.85, -s * 0.6), center + Vector2(s * 0.4, s * 0.2)]), Color("#ff9a3c"))
+			ci.draw_circle(center + Vector2(0, s * 0.1), s * 0.25, Color("#ffe14d"))
+		Tuning.Aug.GIANT_START:
+			ci.draw_colored_polygon(PackedVector2Array([center + Vector2(0, -s * 0.8), center + Vector2(-s * 0.6, 0), center + Vector2(s * 0.6, 0)]), BUFF_COLORS[Tuning.Buff.GIANT])
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.25, 0), Vector2(s * 0.5, s * 0.6)), BUFF_COLORS[Tuning.Buff.GIANT])
+		Tuning.Aug.LUCKY:
+			for i in 4:
+				ci.draw_circle(center + Vector2.from_angle(TAU * i / 4.0 + PI / 4) * s * 0.3, s * 0.27, Color("#5ddf6a"))
+			ci.draw_line(center, center + Vector2(s * 0.2, s * 0.8), Color("#3a8a3a"), 1.5)
+		_:
+			ci.draw_circle(center, s * 0.5, c)
 
 ## 모자 꾸미기: [이름, WizardModel style]. 메뉴에서 고르고 모든 플레이어에게 보인다 (roster "lk")
 const HAT_PRESETS := [

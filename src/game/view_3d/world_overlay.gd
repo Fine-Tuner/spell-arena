@@ -5,6 +5,17 @@ extends Control
 
 var view: WorldView3D
 
+## pixelfx로 만든 스프라이트 시트 (assets/fx, MIT). [그림, 프레임 수, fps, 칸 가로, 칸 세로, 열 수, 기준점]
+const SHEETS := {
+	"clone_poof": [preload("res://assets/fx/clone_poof.png"), 49, 30, 112, 92, 7, Vector2(56, 80)],
+	"dud_poof": [preload("res://assets/fx/dud_poof.png"), 49, 30, 112, 92, 7, Vector2(56, 80)],
+	"bomb_pow": [preload("res://assets/fx/bomb_pow.png"), 33, 30, 184, 144, 6, Vector2(92, 72)],
+	"pickup_burst": [preload("res://assets/fx/pickup_burst.png"), 42, 30, 112, 108, 7, Vector2(56, 94)],
+	"confused": [preload("res://assets/fx/confused.png"), 72, 30, 60, 78, 10, Vector2(30, 70)],
+	"cursed": [preload("res://assets/fx/cursed.png"), 72, 30, 64, 84, 10, Vector2(32, 76)],
+}
+var _clock := 0.0
+
 var _frame := {}
 var _roster := {}
 var _me := 0
@@ -21,6 +32,7 @@ func update_state(frame: Dictionary, roster: Dictionary, me: int, delta: float) 
 	_frame = frame
 	_roster = roster
 	_me = me
+	_clock += delta
 	for e in _effects:
 		e["age"] += delta
 	_effects = _effects.filter(func(e: Dictionary) -> bool: return e["age"] < e["life"])
@@ -30,6 +42,21 @@ func update_state(frame: Dictionary, roster: Dictionary, me: int, delta: float) 
 func add_effect(e: Dictionary) -> void:
 	e["age"] = 0.0
 	_effects.append(e)
+
+
+## 스프라이트 시트 한 번 재생 (pos = 시뮬 좌표, height = m)
+func add_sheet(sheet: String, pos: Vector2, height: float = 0.0, tint: Color = Color.WHITE) -> void:
+	var meta: Array = SHEETS[sheet]
+	add_effect({"kind": "sheet", "sheet": sheet, "pos": pos, "h": height, "color": tint, "life": float(meta[1]) / float(meta[2])})
+
+
+func _draw_sheet_frame(sheet: String, frame_i: int, screen_pos: Vector2, tint: Color) -> void:
+	var meta: Array = SHEETS[sheet]
+	var cols: int = meta[5]
+	var w: int = meta[3]
+	var h: int = meta[4]
+	var src := Rect2((frame_i % cols) * w, (frame_i / cols) * h, w, h)
+	draw_texture_rect_region(meta[0], Rect2((screen_pos - (meta[6] as Vector2)).round(), Vector2(w, h)), src, tint)
 
 
 func set_aim(spell: int, dir: Vector2, active: bool) -> void:
@@ -45,16 +72,27 @@ func _draw() -> void:
 	if not view.show_tags:
 		return
 	var players: Dictionary = _frame.get("p", {})
+	_draw_hazards()
 	for id: int in players:
 		var p: Dictionary = players[id]
 		if (int(p["fl"]) & PlayerState.FLAG_ALIVE) != 0:
+			_draw_status(id, p)
 			_draw_tag(id, p)
+	# 분신도 주인과 똑같은 이름표 (누가 진짜인지 헷갈리게)
+	for c: Dictionary in _frame.get("cl", {}).values():
+		var owner: Dictionary = players.get(int(c["o"]), {})
+		if not owner.is_empty():
+			var fake := owner.duplicate()
+			fake["pos"] = c["pos"]
+			_draw_tag(int(c["o"]), fake)
 	_draw_warnings()
+	_draw_crate_marks()
 
 
 ## 머리 위: [아이콘] 이름 + 체력바
 func _draw_tag(id: int, p: Dictionary) -> void:
-	var head := view.project_on_grid(p["pos"], 2.0)
+	var body: Array = Tuning.BUFF_BODY.get(int(p.get("bf", 0)), [1.0])
+	var head := view.project_on_grid(p["pos"], 2.0 * float(body[0]))
 	var info: Dictionary = _roster.get(id, {})
 	var font := Look.FONT_SMALL
 	var label: String = info.get("name", "?")
@@ -89,10 +127,96 @@ func _draw_aim() -> void:
 		_ground_ring(from + dir * length, Tuning.PLAYER_RADIUS, c, 1.0)
 
 
+## 머리 위 상태: 거꾸로(물음표 빙글), 비대 저주(보라 해골 기운), 폭탄 남은 초
+func _draw_status(id: int, p: Dictionary) -> void:
+	var buff := int(p.get("bf", 0))
+	var body: Array = Tuning.BUFF_BODY.get(buff, [1.0])
+	var head := view.project_on_grid(p["pos"], 2.0 * float(body[0]) + 0.5)
+	match buff:
+		Tuning.Buff.REVERSE:
+			_draw_sheet_frame("confused", int(_clock * 30.0) % 72, head + Vector2(0, -4), Color.WHITE)
+		Tuning.Buff.BLOAT:
+			_draw_sheet_frame("cursed", int(_clock * 30.0) % 72, head + Vector2(0, -2), Color.WHITE)
+		Tuning.Buff.BOMB:
+			var left := float(p.get("bt", 0.0))
+			var n := ceili(left)
+			var pulse := 1.0 + 0.35 * maxf(0.0, 1.0 - fmod(left, 1.0) * 4.0)   # 초가 바뀔 때마다 쿵
+			var col := Color("#ff4d4d") if fmod(_clock, 0.25) < 0.125 or left > 2.0 else Color.WHITE
+			draw_set_transform(head + Vector2(0, -40), 0.0, Vector2.ONE * pulse)
+			_centered_text(Look.FONT_BOLD, 22, str(n), Vector2.ZERO, col, 1.0)
+			draw_set_transform(Vector2.ZERO)
+
+
+## 떨어진 신비 상자 위에 무지개 "?" (뭐가 들었는지 모른다)
+func _draw_crate_marks() -> void:
+	for id: int in _frame.get("pk", {}):
+		var pk: Dictionary = _frame["pk"][id]
+		if float(pk.get("f", 0.0)) > 0.0:
+			continue
+		var bob := sin(_clock * 4.0 + id) * 2.0
+		var at := view.project_on_grid(pk["pos"], 1.15) + Vector2(0, bob).round()
+		var col := Color.from_hsv(fmod(_clock * 0.6 + id * 0.17, 1.0), 0.55, 1.0)
+		_centered_text(Look.FONT_BOLD, 22, "?", at, col, 1.0)
+
+
+## 맵 기믹 예고: 독개구리 조준선, 빙판 바람 줄기, 술래 시선
+func _draw_hazards() -> void:
+	# 독개구리: 볼이 부푸는 동안 노리는 곳까지 초록 점선 + 과녁
+	for f: Array in _frame.get("fg", []):
+		var charge := float(f[1])
+		if charge < 0.0:
+			continue
+		var from: Vector2 = f[0]
+		var to: Vector2 = f[2]
+		var dir := (to - from).normalized()
+		var length := minf(from.distance_to(to) + 30.0, Tuning.FROG_SPIT_RANGE)
+		var locked := charge <= 0.2
+		var col := Color(0.6, 1.0, 0.25, 0.9 if locked or fmod(_clock, 0.2) < 0.1 else 0.45)
+		var d := 10.0
+		while d < length:
+			draw_line(view.project(from + dir * d, 0.05), view.project(from + dir * minf(d + 5.0, length), 0.05), col, 1.0)
+			d += 9.0
+		_ground_ring(to, 10.0, col, 1.0)
+	# 빙판 바람: 예고 중엔 옅은, 부는 중엔 진한 하얀 줄기가 바람 방향으로 흐른다 + 화면 가장자리 화살표
+	var wn: Array = _frame.get("wn", [])
+	if wn.size() >= 3 and int(_frame.get("ak", 0)) == Tuning.Arena.ICE and int(_frame.get("ph", 0)) == Tuning.Phase.FIGHT and int(wn[0]) > 0:
+		var wdir: Vector2 = wn[1]
+		var strong := int(wn[0]) == 2
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 77
+		for i in 26 if strong else 10:
+			var base := Tuning.ARENA_CENTER + Vector2(rng.randf_range(-260, 260), rng.randf_range(-200, 200))
+			var travel := fmod(_clock * (240.0 if strong else 90.0) + rng.randf() * 500.0, 500.0) - 250.0
+			var p0 := base + wdir * travel
+			var len_px := rng.randf_range(14.0, 30.0) * (1.0 if strong else 0.5)
+			draw_line(view.project(p0, 0.6 + rng.randf() * 1.2), view.project(p0 + wdir * len_px, 0.6 + rng.randf() * 1.2), Color(1, 1, 1, 0.55 if strong else 0.25), 1.0)
+		# 화살표 (화면 가운데에서 바람 방향으로)
+		var c := view.project(Tuning.ARENA_CENTER, 0.0)
+		var sd := Vector2(wdir.x, wdir.y * view.ground_squash()).normalized()
+		var tip := c + sd * 150.0
+		var alpha := 0.9 if strong or fmod(_clock, 0.3) < 0.15 else 0.4
+		for k2 in 3:
+			var at := tip - sd * k2 * 9.0
+			draw_polyline(PackedVector2Array([at - sd * 7.0 + sd.orthogonal() * 6.0, at, at - sd * 7.0 - sd.orthogonal() * 6.0]), Color(0.8, 0.95, 1.0, alpha), 2.0)
+
+
 func _draw_effect(e: Dictionary) -> void:
 	var k: float = e["age"] / e["life"]
 	var c: Color = e["color"]
 	match e["kind"]:
+		"sheet":
+			var meta: Array = SHEETS[e["sheet"]]
+			var fi := mini(int(e["age"] * float(meta[2])), int(meta[1]) - 1)
+			_draw_sheet_frame(e["sheet"], fi, view.project_on_grid(e["pos"], e.get("h", 0.0)), c)
+		"tracer":
+			# 술래의 총알: 굵은 빨간 선이 번쩍 → 가늘어지며 사라짐
+			var a := view.project(e["from"], 3.2)
+			var b := view.project(e["to"], 0.8)
+			draw_line(a, b, Color(1, 0.3, 0.2, (1.0 - k) * 0.5), lerpf(6.0, 1.0, k))
+			draw_line(a, b, Color(1, 0.95, 0.8, 1.0 - k), lerpf(2.0, 1.0, k))
+		"text":
+			var tp := view.project(e["pos"], 2.4 + k * 1.0).round()
+			_centered_text(Look.FONT_BOLD, 11, e["text"], tp, Color(c, clampf(2.0 - k * 2.0, 0.0, 1.0)), clampf(2.0 - k * 2.0, 0.0, 1.0))
 		"marker":
 			_ground_ring(e["pos"], lerpf(8.0, 2.0, k), Color(c, 1.0 - k), 1.0)
 		"ring":
@@ -198,7 +322,7 @@ func _ground_ring(world_pos: Vector2, radius: float, color: Color, width: float)
 func _draw_warnings() -> void:
 	for pk: Dictionary in _frame.get("pk", {}).values():
 		var f := float(pk.get("f", 0.0))
-		var c: Color = Look.BUFF_COLORS[int(pk["k"])]
+		var c := Look.NEUTRAL_CRATE
 		if f > 0.0:
 			var k := f / Tuning.SUPPLY_FALL
 			_ground_ring(pk["pos"], lerpf(6.0, 18.0, k), Color(c, 0.9), 1.0)

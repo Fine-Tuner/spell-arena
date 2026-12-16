@@ -35,6 +35,8 @@ var _attack_timer := 0.0
 var _last_seen := {}           ## {id: [틱, 위치]} → 속도 추정용
 var _velocities := {}          ## {id: Vector2}
 var _dodge_rolls := {}         ## {투사체 id: 피할지 여부} (한 번만 굴린다)
+var _rl_cycle := -1            ## 무궁화: 지금 술래 주기에서 멈출지 굴렸나
+var _rl_freeze := true
 
 
 func _init(seed_value: int = 0, start_level: int = Level.NORMAL) -> void:
@@ -65,6 +67,7 @@ func think(frame: Dictionary, my_id: int, roster: Dictionary, input: PlayerInput
 	var pos: Vector2 = me["pos"]
 	var enemy_id := _nearest_enemy(players, my_id, pos)
 	input.move_dir = _choose_move(frame, my_id, pos, enemy_id, dt)
+	input.move_dir = _map_rules(frame, my_id, me, pos, enemy_id, input.move_dir)
 
 	var owned: Dictionary = roster.get(my_id, {}).get("sp", {})
 	var cds: Array = me.get("cd", [])
@@ -148,6 +151,41 @@ func _choose_move(frame: Dictionary, my_id: int, pos: Vector2, enemy_id: int, dt
 				side = -side
 			move = side * 1.5 + move * 0.2
 	return move.limit_length(1.0)
+
+
+## 신비 상자·맵 기믹에 맞춘 움직임: 폭탄 돌리기, 빙판 바람 버티기, 무궁화 멈추기
+func _map_rules(frame: Dictionary, my_id: int, me: Dictionary, pos: Vector2, enemy_id: int, move: Vector2) -> Vector2:
+	var players: Dictionary = frame.get("p", {})
+	var fight := int(frame.get("ph", 0)) == Tuning.Phase.FIGHT
+	# 폭탄을 들었으면 가장 가까운 적에게 달려가 넘긴다 / 남이 들었으면 도망
+	if int(me.get("bf", 0)) == Tuning.Buff.BOMB and enemy_id != 0:
+		move = ((players[enemy_id]["pos"] as Vector2) - pos).normalized()
+	else:
+		for id: int in players:
+			var e: Dictionary = players[id]
+			if id != my_id and _alive(e) and int(e.get("bf", 0)) == Tuning.Buff.BOMB:
+				var away := pos - (e["pos"] as Vector2)
+				if away.length() < 70.0:
+					move = (move * 0.3 + away.normalized()).limit_length(1.0)
+	# 빙판 바람: 바람 반대쪽으로 버틴다
+	var wn: Array = frame.get("wn", [])
+	if fight and wn.size() >= 2 and int(wn[0]) == 2:
+		move = (move * 0.4 - (wn[1] as Vector2) * 0.9).limit_length(1.0)
+	# 무궁화: 술래가 돌아보면 멈춘다 (주기마다 한 번 굴려서, 쉬운 봇은 가끔 걸린다)
+	var rl: Array = frame.get("rl", [])
+	if fight and int(frame.get("ak", 0)) == Tuning.Arena.REDLIGHT and rl.size() >= 1:
+		var state := int(rl[0])
+		if state == 0:
+			_rl_cycle = -1
+		else:
+			if _rl_cycle == -1:
+				_rl_cycle = 1
+				_rl_freeze = _rng.randf() < clampf(0.5 + dodge_chance * 0.5, 0.0, 0.97)
+			# 용암 위면 살려고 움직인다 (총보다 용암이 더 아프다)
+			var outside := pos.distance_to(Tuning.ARENA_CENTER) > float(frame.get("ar", Tuning.ARENA_RADIUS)) - 6.0
+			if _rl_freeze and not outside:
+				move = Vector2.ZERO
+	return move
 
 
 # ─────────────────────────── 생존 ───────────────────────────

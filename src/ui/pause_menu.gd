@@ -5,6 +5,7 @@ extends PanelContainer
 signal leave_requested
 
 var _volume: HSlider
+var _music: HSlider
 var _fullscreen: Button
 
 
@@ -48,6 +49,19 @@ func _ready() -> void:
 	_volume.value_changed.connect(func(v: float) -> void: Settings.set_volume(v))
 	box.add_child(_volume)
 
+	var music_label := Label.new()
+	music_label.text = "배경음악"
+	music_label.add_theme_font_override("font", Look.FONT_SMALL)
+	music_label.add_theme_font_size_override("font_size", 9)
+	box.add_child(music_label)
+	_music = HSlider.new()
+	_music.min_value = 0.0
+	_music.max_value = 1.0
+	_music.step = 0.05
+	_music.focus_mode = Control.FOCUS_NONE
+	_music.value_changed.connect(func(v: float) -> void: Settings.set_music(v))
+	box.add_child(_music)
+
 	box.add_child(_button("나가기 (메인 메뉴로)", func() -> void: leave_requested.emit()))
 	_refresh()
 
@@ -60,6 +74,7 @@ func toggle() -> void:
 func _refresh() -> void:
 	_fullscreen.text = "창 모드로 (F11)" if Settings.fullscreen else "전체 화면 (F11)"
 	_volume.set_value_no_signal(Settings.volume)
+	_music.set_value_no_signal(Settings.music)
 
 
 func _button(text: String, on_press: Callable) -> Button:

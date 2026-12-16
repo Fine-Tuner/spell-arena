@@ -6,6 +6,7 @@ const PATH := "user://settings.cfg"
 
 var fullscreen := false
 var volume := 0.8              ## 0~1 (전체 음량)
+var music := 0.7               ## 0~1 (배경음악, 전체 음량에 곱해진다)
 var tutorial_done := false     ## 첫 판 따라 하기를 끝냈나 (메뉴 버튼 강조 여부)
 var hat := 0                   ## 모자 꾸미기 (Look.HAT_PRESETS 번호)
 var bot_level := 1             ## 연습용 봇 난이도 (BotBrain.Level: 0 쉬움, 1 보통, 2 어려움)
@@ -20,6 +21,7 @@ func _ready() -> void:
 	if cfg.load(PATH) == OK:
 		fullscreen = cfg.get_value("display", "fullscreen", false)
 		volume = cfg.get_value("audio", "volume", 0.8)
+		music = cfg.get_value("audio", "music", 0.7)
 		bot_level = cfg.get_value("game", "bot_level", 1)
 		tutorial_done = cfg.get_value("game", "tutorial_done", false)
 		hat = cfg.get_value("game", "hat", 0)
@@ -61,6 +63,11 @@ func set_volume(v: float) -> void:
 	_save()
 
 
+func set_music(v: float) -> void:
+	music = clampf(v, 0.0, 1.0)
+	_save()
+
+
 func _apply() -> void:
 	if not OS.has_feature("mobile") and DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
@@ -72,6 +79,7 @@ func _save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("display", "fullscreen", fullscreen)
 	cfg.set_value("audio", "volume", volume)
+	cfg.set_value("audio", "music", music)
 	cfg.set_value("game", "bot_level", bot_level)
 	cfg.set_value("game", "tutorial_done", tutorial_done)
 	cfg.set_value("game", "hat", hat)

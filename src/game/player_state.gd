@@ -40,6 +40,49 @@ var stuck_time := 0.0          ## 끈적이에 붙어서 못 걷는 남은 시�
 var stick_cooldown := 0.0      ## 다시 붙기까지
 var buff := Tuning.Buff.NONE   ## 보급 강화
 var buff_time := 0.0
+var bomb_pass_cooldown := 0.0  ## 폭탄을 막 넘겨받았다 (바로 되넘기기 방지)
+# ── 증강 카드 · 맵 기믹 ──
+var augments := {}             ## {Tuning.Aug: true} 한 경기 동안 유지
+var offer: Array = []          ## 상점에 지금 보이는 카드 3장 [{k, s, b, a, tier, price}]
+var free_rerolls := 0
+var frenzy_time := 0.0         ## 광란: 빨라진 남은 시간
+var phoenix_used := false      ## 불사조 깃털: 이번 라운드에 썼나
+var orb_hit_cd := {}           ## 화염 구슬: {맞은 사람 id: 다시 칠 수 있기까지}
+var meteor_call_timer := 0.0
+var wind := Vector2.ZERO       ## 빙판 바람 (떠밀리는 속도). Sim이 매 틱 정한다
+var speed_override := -1.0     ## 참가자 예측용: 호스트가 알려 준 증강 속도 배율 (-1 = 직접 계산)
+var round_kills := 0
+var last_kill_time := -99.0
+var multi_kills := 0
+var rl_shot_cd := 0.0          ## 무궁화: 다시 쏘이기까지
+
+
+## 강화에 따른 몸 수치 (크기, 맞는 크기, 속도, 받는 넉백)
+func body() -> Array:
+	return Tuning.BUFF_BODY.get(buff, [1.0, 1.0, 1.0, 1.0])
+
+
+## 맞는 반지름 (비대는 크고 꼬마는 작다)
+func radius() -> float:
+	return Tuning.PLAYER_RADIUS * float(body()[1])
+
+
+func has_aug(a: int) -> bool:
+	return augments.has(a)
+
+
+## 증강에 따른 걷기 속도 배율 (바람 발걸음·무거운 몸·광란)
+func aug_speed() -> float:
+	if speed_override >= 0.0:
+		return speed_override
+	var m := 1.0
+	if augments.has(Tuning.Aug.SWIFT):
+		m *= Tuning.SWIFT_SPEED
+	if augments.has(Tuning.Aug.HEAVY):
+		m *= Tuning.HEAVY_SPEED
+	if frenzy_time > 0.0:
+		m *= Tuning.FRENZY_SPEED
+	return m
 
 var _done_target_seq := 0      ## 이미 도착했거나 취소된 우클릭 명령 번호
 var _done_cast_seq := 0        ## 이미 처리한 스킬 요청 번호
@@ -56,6 +99,8 @@ func _init(p_id: int, p_slot: int, p_name: String, p_platform: int) -> void:
 func reset_spells() -> void:
 	spells.clear()
 	branches.clear()
+	augments.clear()
+	offer.clear()
 	for s in Tuning.STARTING_SPELLS:
 		spells[s] = 1
 	cooldowns.clear()
@@ -83,6 +128,16 @@ func respawn(at: Vector2) -> void:
 	stick_cooldown = 0.0
 	buff = Tuning.Buff.NONE
 	buff_time = 0.0
+	bomb_pass_cooldown = 0.0
+	frenzy_time = 0.0
+	phoenix_used = false
+	orb_hit_cd.clear()
+	meteor_call_timer = Tuning.METEOR_CALL_INTERVAL
+	wind = Vector2.ZERO
+	round_kills = 0
+	last_kill_time = -99.0
+	multi_kills = 0
+	rl_shot_cd = 0.0
 	last_hitter = 0
 	death_order = -1
 	cooldowns.clear()
@@ -123,8 +178,16 @@ func tick_timers(dt: float) -> void:
 	if buff != Tuning.Buff.NONE:
 		buff_time -= dt
 		if buff_time <= 0.0:
-			buff = Tuning.Buff.NONE
 			buff_time = 0.0
+			if buff != Tuning.Buff.BOMB:   # 폭탄은 Sim이 터뜨린다 (그냥 사라지면 안 됨)
+				buff = Tuning.Buff.NONE
+	bomb_pass_cooldown = maxf(0.0, bomb_pass_cooldown - dt)
+	frenzy_time = maxf(0.0, frenzy_time - dt)
+	rl_shot_cd = maxf(0.0, rl_shot_cd - dt)
+	for k: int in orb_hit_cd.keys():
+		orb_hit_cd[k] = float(orb_hit_cd[k]) - dt
+		if orb_hit_cd[k] <= 0.0:
+			orb_hit_cd.erase(k)
 	if buff == Tuning.Buff.HASTE:   # 신속: 쿨다운이 더 빨리 찬다
 		for s: int in cooldowns.keys():
 			cooldowns[s] = maxf(0.0, cooldowns[s] - dt * (Tuning.HASTE_COOLDOWN - 1.0))
@@ -133,8 +196,9 @@ func tick_timers(dt: float) -> void:
 ## 넉백을 받는다. 체력이 낮을수록 더 멀리 날아간다.
 func knock(dir: Vector2, strength: float) -> void:
 	var bonus := 1.0 + Tuning.LOW_HP_KNOCK_BONUS * (1.0 - hp / Tuning.PLAYER_MAX_HP)
-	if buff == Tuning.Buff.GIANT:
-		bonus *= Tuning.GIANT_TAKE
+	bonus *= float(body()[3])   # 초인 덜, 비대·꼬마 더
+	if augments.has(Tuning.Aug.HEAVY):
+		bonus *= Tuning.HEAVY_TAKE
 	knock_velocity += dir * strength * bonus
 
 
@@ -147,23 +211,24 @@ func step_movement(dt: float, can_walk: bool) -> void:
 	in_slime = slime
 	stuck_time = maxf(0.0, stuck_time - dt)
 	stick_cooldown = maxf(0.0, stick_cooldown - dt)
-	var speed_mult := 1.0
-	if buff == Tuning.Buff.HASTE:
-		speed_mult *= Tuning.HASTE_SPEED
+	var speed_mult := float(body()[2]) * aug_speed()
 	if slime:
 		speed_mult *= Tuning.SLIME_SLOW
 	var target := _walk_velocity(dt) * speed_mult if can_walk and stuck_time <= 0.0 else Vector2.ZERO
-	# 빙판: 걷는 속도가 서서히 바뀐다 (미끄러짐). 그 외엔 바로
-	if Terrain.is_ice(terrain):
+	if buff == Tuning.Buff.REVERSE:   # 거꾸로: 가려는 반대쪽으로
+		target = -target
+	var slippery := Terrain.is_ice(terrain) or buff == Tuning.Buff.BANANA
+	# 빙판(또는 바나나 껍질): 걷는 속도가 서서히 바뀐다 (미끄러짐). 그 외엔 바로
+	if slippery:
 		walk_velocity = walk_velocity.move_toward(target, Tuning.ICE_ACCEL * dt)
 	else:
 		walk_velocity = target
 	# 강하게 밀려나는 중에는 걷기로 버티기 어렵다
 	var control := clampf(1.0 - knock_velocity.length() / Tuning.KNOCK_CONTROL_SPEED, Tuning.KNOCK_MIN_CONTROL, 1.0)
 	var walk := walk_velocity * control
-	position += (walk + knock_velocity) * dt
+	position += (walk + knock_velocity + wind) * dt
 	var damping := Tuning.KNOCK_DAMPING
-	if Terrain.is_ice(terrain):
+	if slippery:
 		damping = Tuning.ICE_KNOCK_DAMPING
 	elif slime:
 		damping = Tuning.SLIME_KNOCK_DAMPING

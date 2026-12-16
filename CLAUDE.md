@@ -37,6 +37,7 @@
 - 로비 서버: `cd server/lobby && npx wrangler dev --port 8787` 후 `node test/lobby_test.mjs`
 - 온라인 2인(로컬 로비): `godot --headless --path . -- --lobby=ws://127.0.0.1:8787/ws --online-host --bot --test-seconds=10` & 다른 창에서 `--online-quick --bot`
 - 로직 테스트: `godot --headless --path . -s tests/run_tests.gd` (새 class_name 파일을 만들었으면 먼저 `godot --headless --path . --import`)
+- 밸런스 QA: `godot --headless --path . -s tools/balance_qa.gd -- --matches=200 --players=4` → 증강별 승률, 맵별 라운드 길이·탈락 원인 (200경기 약 3분)
 - 고속 봇 경기: `godot --headless --fixed-fps 60 --path . -- --host --bot --bots=3 --autostart --log-events --test-seconds=600` → 10분을 몇 초에 시뮬레이션
 - 2인 네트워크 테스트 (스크립트 오류 + 동기화):
   ```
@@ -55,7 +56,9 @@
 - 보이는 것(색·스킬 순서·폰트·아이콘 그리기)은 `src/game/look.gd`
 
 ## 에셋 · 빌드
-- 효과음: `python3 tools/gen_sfx.py` → `assets/sfx/*.wav` (코드로 합성, 수치 바꿔서 재생성)
+- 효과음: `python3 tools/gen_sfx.py` → `assets/sfx/*.wav` (코드로 합성, 수치 바꿔서 재생성. 새 소리는 맨 뒤에 추가 — 난수 순서가 바뀌면 기존 소리도 바뀐다)
+- 배경음악: `python3 tools/gen_bgm.py` → `assets/bgm/*.ogg` (칩튠 6곡, ffmpeg 필요). 재생은 `src/autoload/bgm.gd`
+- 이펙트 시트: pixelfx(MIT)로 뽑은 `assets/fx/*.png` (정보는 world_overlay.gd SHEETS)
 - 폰트: 갈무리(OFL) 11/9/11-Bold. 픽셀 폰트라 import 설정에서 안티앨리어싱 끔. 11·9 또는 정수배 크기로만
 - 빌드: `godot --headless --path . --export-release "Windows Desktop" build/windows/SpellArena.exe` / `"macOS" build/macos/SpellArena.zip`
   (내보내기 템플릿 4.7.2는 ~/Library/Application Support/Godot/export_templates/4.7.2.stable 에 설치됨)
@@ -67,5 +70,5 @@
 - `src/game/sim.gd` 규칙 전부 (호스트 전용) · `game.gd` 네트워크·흐름 · `snapshot_buffer.gd` 보간
 - `src/game/view_3d/` 3D 도트 화면 (world_view_3d, wizard_model, arena_3d, fx_3d, world_overlay, 셰이더들)
 - `src/ui/` 메뉴·HUD·상점·터치 조작·게임 중 메뉴
-- `src/autoload/` Controls(키) · Net(연결) · Settings(전체화면·음량) · Sfx(효과음) · LanDiscovery(방 찾기)
+- `src/autoload/` Controls(키) · Net(연결) · Settings(전체화면·음량) · Sfx(효과음) · Bgm(배경음악) · LanDiscovery(방 찾기)
 - `src/game/bot_brain.gd` 봇 AI (연습용 봇과 --bot 테스트가 공유)

@@ -74,7 +74,8 @@ func _ready() -> void:
 	_hud.rematch_requested.connect(func() -> void: NetLog.add("[game] rematch requested"))
 	_hud.invite_requested.connect(_copy_invite)
 	_hud.set_bot_level(BotBrain.LEVEL_NAMES[Settings.bot_level])
-	_hud.buy_requested.connect(_on_buy_requested)
+	_hud.card_requested.connect(_on_card_requested)
+	_hud.reroll_requested.connect(_on_reroll_requested)
 	if Net.platform == Tuning.Platform.MOBILE:
 		_setup_touch()
 	NetLog.add("[game] enter: %s, mode=%s, room=%s, platform=%s" % [
@@ -83,10 +84,18 @@ func _ready() -> void:
 
 	if multiplayer.is_server():
 		_sim = Sim.new()
-		var forced := ["normal", "ice", "abyss", "slime"].find(DevArgs.value("arena"))
+		var forced := ["normal", "ice", "abyss", "slime", "redlight"].find(DevArgs.value("arena"))
 		if forced >= 0:   # 개발용: 맵 고정 (대기실 포함)
 			_sim.forced_arena = forced
 			_sim._set_arena(forced)
+		if DevArgs.value("augs") != "":   # 개발용: 경기 시작 때 모두에게 증강 (all 또는 ORBS,TRIPLE)
+			for name in DevArgs.value("augs").split(","):
+				if name == "all":
+					_sim.bonus_augments.assign(Tuning.Aug.values())
+				elif Tuning.Aug.has(name.to_upper()):
+					_sim.bonus_augments.append(Tuning.Aug[name.to_upper()])
+		if DevArgs.value("buff") != "" and Tuning.Buff.has(DevArgs.value("buff").to_upper()):   # 개발용: 상자 내용 고정
+			_sim.forced_buff = Tuning.Buff[DevArgs.value("buff").to_upper()]
 		if DevArgs.value("crit-chance") != "":  # 개발용: 치명타 확률 강제 (1 = 매번 터짐, 연출 확인용)
 			_sim.crit_chance = DevArgs.value("crit-chance").to_float()
 		_sim.add_player(multiplayer.get_unique_id(), Net.player_name, Net.platform, Settings.hat)
@@ -102,6 +111,7 @@ func _ready() -> void:
 			_sim.phase = Tuning.Phase.SHOP
 			_sim.phase_time = 60.0
 			_sim.players[multiplayer.get_unique_id()].gold = 30
+			_sim._deal_offers()
 	else:
 		multiplayer.server_disconnected.connect(_leave.bind("방장과 연결이 끊어졌어요."))
 		Online.room_closed.connect(_leave.bind("방장이 방을 닫았어요."))
@@ -164,10 +174,30 @@ func _process(delta: float) -> void:
 	_input.observe(frame, me)
 	_view.render(frame, _roster, me, delta)
 	_hud.render(frame, _roster, me, multiplayer.is_server(), _status_line())
+	_update_music(frame)
 	if _touch:
 		var phase: int = frame.get("ph", 0)
 		var acting := phase == Tuning.Phase.WARMUP or phase == Tuning.Phase.FIGHT
 		_touch.set_state(frame.get("p", {}).get(me, {}), _roster.get(me, {}).get("sp", {}), acting, _roster.get(me, {}).get("br", {}))
+
+
+## 배경음악: 전투(카운트다운 포함)는 맵 곡, 나머지(대기실·상점·결과)는 상점 곡.
+## 둘만 남거나 아레나가 거의 다 줄면 빨라지고, 무궁화 술래가 지켜볼 때는 음악이 숨을 죽인다
+func _update_music(frame: Dictionary) -> void:
+	var phase: int = frame.get("ph", 0)
+	if phase in [Tuning.Phase.COUNTDOWN, Tuning.Phase.FIGHT, Tuning.Phase.ROUND_END]:
+		Bgm.play_arena(int(frame.get("ak", 0)))
+	else:
+		Bgm.play("shop")
+	var alive := 0
+	for e: Dictionary in frame.get("p", {}).values():
+		if (int(e["fl"]) & PlayerState.FLAG_ALIVE) != 0:
+			alive += 1
+	var fight := phase == Tuning.Phase.FIGHT
+	var small := 1.0 - clampf((float(frame.get("ar", Tuning.ARENA_RADIUS)) - Tuning.ARENA_MIN_RADIUS) / 60.0, 0.0, 1.0)
+	Bgm.set_tension(maxf(1.0 if fight and alive == 2 and frame.get("p", {}).size() > 2 else 0.0, small if fight else 0.0))
+	var rl: Array = frame.get("rl", [0])
+	Bgm.set_duck((0.5 if int(rl[0]) == 1 else (1.0 if int(rl[0]) == 2 else 0.0)) if fight and int(frame.get("ak", 0)) == Tuning.Arena.REDLIGHT else 0.0)
 
 
 func _setup_touch() -> void:
@@ -250,20 +280,23 @@ func _on_start_requested() -> void:
 		_sim.start_match()
 
 
-func _on_buy_requested(spell: int, branch: int = 0) -> void:
+func _on_card_requested(index: int) -> void:
 	if multiplayer.is_server():
-		_sim.buy(multiplayer.get_unique_id(), spell, branch)
+		_sim.buy_card(multiplayer.get_unique_id(), index)
 	else:
-		_request_buy.rpc_id(1, spell, branch)
+		_request_card.rpc_id(1, index)
+
+
+func _on_reroll_requested() -> void:
+	if multiplayer.is_server():
+		_sim.reroll(multiplayer.get_unique_id())
+	else:
+		_request_reroll.rpc_id(1)
 
 
 func _bots_go_shopping() -> void:
 	for id: int in _bots:
-		var p: PlayerState = _sim.players[id]
-		for i in 8:
-			var spell := _bots[id].choose_purchase(p.spells, p.gold)
-			if spell < 0 or not _sim.buy(id, spell, randi_range(1, 2)):
-				break
+		_sim.auto_shop(id)
 
 
 ## 연습용 봇 추가 (대기실에서만)
@@ -383,9 +416,15 @@ func _pong(sent_ms: int) -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _request_buy(spell: int, branch: int = 0) -> void:
+func _request_card(index: int) -> void:
 	if multiplayer.is_server():
-		_sim.buy(multiplayer.get_remote_sender_id(), spell, branch)
+		_sim.buy_card(multiplayer.get_remote_sender_id(), index)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_reroll() -> void:
+	if multiplayer.is_server():
+		_sim.reroll(multiplayer.get_remote_sender_id())
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)

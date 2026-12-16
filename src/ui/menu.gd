@@ -25,6 +25,8 @@ var _switching := false
 
 
 func _ready() -> void:
+	Bgm.play("shop")
+	Bgm.set_duck(0.0)
 	_background = WorldView3D.new()
 	_background.show_tags = false
 	add_child(_background)

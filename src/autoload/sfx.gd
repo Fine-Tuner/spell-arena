@@ -20,6 +20,20 @@ const SOUNDS := {
 	"lose": preload("res://assets/sfx/lose.wav"),
 	"coin": preload("res://assets/sfx/coin.wav"),
 	"click": preload("res://assets/sfx/click.wav"),
+	"card": preload("res://assets/sfx/card.wav"),
+	"prism": preload("res://assets/sfx/prism.wav"),
+	"gunshot": preload("res://assets/sfx/gunshot.wav"),
+	"croak": preload("res://assets/sfx/croak.wav"),
+	"spit": preload("res://assets/sfx/spit.wav"),
+	"wind": preload("res://assets/sfx/wind.wav"),
+	"fanfare": preload("res://assets/sfx/fanfare.wav"),
+	"nova": preload("res://assets/sfx/nova.wav"),
+	"bomb": preload("res://assets/sfx/bomb.wav"),
+	"pickup": preload("res://assets/sfx/pickup.wav"),
+	"dud": preload("res://assets/sfx/dud.wav"),
+	"tick": preload("res://assets/sfx/tick.wav"),
+	"phoenix": preload("res://assets/sfx/phoenix.wav"),
+	"poof": preload("res://assets/sfx/poof.wav"),
 }
 
 const VOICES := 12
@@ -107,3 +121,35 @@ func on_event(ev: Dictionary, me: int) -> void:
 		"buy":
 			if mine:
 				play("coin", -2.0)
+				if int(ev.get("tier", 0)) == 2:
+					play("prism", -1.0)
+		"reroll":
+			if mine:
+				play("card", -2.0)
+		"nova":
+			play("nova", vol)
+		"bomb":
+			play("bomb", 0.0)
+		"bomb_pass":
+			play("pickup", -4.0, 0.7)
+		"pickup":
+			var dud := int(ev.get("kind", 0)) == Tuning.Buff.DUD
+			play("dud" if dud else "pickup", 0.0 if mine else OTHERS_DB)
+		"clone_pop":
+			play("poof", -4.0)
+		"phoenix":
+			play("phoenix", 0.0)
+		"meteor":
+			play("clash", -2.0, 0.7)
+		"frog_charge":
+			play("croak", -3.0)
+		"frog_spit":
+			play("spit", -2.0)
+		"wind_warn":
+			play("wind", -4.0, 0.8)
+		"wind":
+			play("wind", 0.0)
+		"rl_turn":
+			play("beep", -2.0, 0.6)
+		"rl_shot":
+			play("gunshot", 0.0 if mine else -3.0)
