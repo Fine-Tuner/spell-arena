@@ -399,8 +399,13 @@ func _sync_players(players: Dictionary, roster: Dictionary, delta: float) -> voi
 	for id: int in players:
 		var entry: Dictionary = players[id]
 		var model: WizardModel = _models.get(id)
+		var jb := int(roster.get(id, {}).get("jb", 0))
+		if model and int(model.get_meta("jb", jb)) != jb:   # 대기실에서 직업을 바꾸면 지팡이 구슬 색이 바뀐다
+			model.queue_free()
+			model = null
 		if model == null:
-			model = WizardModel.new(Look.player_color(roster, id), Look.hat_style(int(roster.get(id, {}).get("lk", 0))))
+			model = WizardModel.new(Look.player_color(roster, id), Look.wizard_style(roster, id))
+			model.set_meta("jb", jb)
 			model.scale = Vector3.ONE * MODEL_SCALE
 			model.motion = MOTION_MOBILE if _follow else 1.0
 			_players_root.add_child(model)
@@ -566,7 +571,7 @@ func _sync_clones(frame: Dictionary, roster: Dictionary, delta: float) -> void:
 			continue
 		var model: WizardModel = _clone_models.get(id)
 		if model == null:
-			model = WizardModel.new(Look.player_color(roster, owner_id), Look.hat_style(int(roster.get(owner_id, {}).get("lk", 0))))
+			model = WizardModel.new(Look.player_color(roster, owner_id), Look.wizard_style(roster, owner_id))
 			model.scale = Vector3.ONE * MODEL_SCALE
 			model.motion = MOTION_MOBILE if _follow else 1.0
 			_players_root.add_child(model)

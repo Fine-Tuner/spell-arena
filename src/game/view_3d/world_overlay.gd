@@ -102,7 +102,7 @@ func _draw_tag(id: int, p: Dictionary) -> void:
 	draw_string_outline(font, name_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 2, Color(0, 0, 0, 0.85))
 	draw_string(font, name_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, text_color)
 	Look.draw_platform_icon(self, info.get("pf", Tuning.Platform.PC), name_pos + Vector2(-7, -4), text_color)
-	var ratio := clampf(float(p.get("hp", Tuning.PLAYER_MAX_HP)) / Tuning.PLAYER_MAX_HP, 0.0, 1.0)
+	var ratio := clampf(float(p.get("hp", Tuning.PLAYER_MAX_HP)) / float(p.get("mh", Tuning.PLAYER_MAX_HP)), 0.0, 1.0)
 	var bar := Rect2(head + Vector2(-10, -2), Vector2(20, 3))
 	draw_rect(bar.grow(1.0), Color(0, 0, 0, 0.8))
 	draw_rect(Rect2(bar.position, Vector2(roundf(bar.size.x * ratio), bar.size.y)), Look.hp_color(ratio))

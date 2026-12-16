@@ -30,7 +30,7 @@ func _draw() -> void:
 
 	# 체력바
 	var hp: float = _entry.get("hp", Tuning.PLAYER_MAX_HP)
-	var ratio := clampf(hp / Tuning.PLAYER_MAX_HP, 0.0, 1.0)
+	var ratio := clampf(hp / float(_entry.get("mh", Tuning.PLAYER_MAX_HP)), 0.0, 1.0)
 	var hp_rect := Rect2(0, 0, width, HP_HEIGHT)
 	draw_rect(hp_rect.grow(1.0), Color(0, 0, 0, 0.7))
 	draw_rect(Rect2(hp_rect.position, Vector2(width * ratio, HP_HEIGHT)), Look.hp_color(ratio))

@@ -53,6 +53,7 @@ func _ready() -> void:
 
 	_add_log_button()
 	_add_hat_button()
+	_add_job_button()
 	_add_tutorial_button()
 	_name.text = Net.player_name
 	_status.text = Net.last_message
@@ -165,7 +166,7 @@ func _animate_background(delta: float) -> void:
 		var to_center := (c - pos).angle() + sin(_t * 0.8 + i * 1.7) * 0.5
 		var casting := fmod(_t + i * 1.3, 4.0) < 0.25
 		players[i + 1] = {"pos": pos, "f": to_center, "fl": PlayerState.FLAG_ALIVE, "hp": 100.0, "ct": 0.2 if casting else 0.0, "cd": [], "w": 0}
-		roster[i + 1] = {"slot": i, "lk": Settings.hat if i == 0 else (i * 3) % Look.HAT_PRESETS.size()}
+		roster[i + 1] = {"slot": i, "lk": Settings.hat if i == 0 else (i * 3) % Look.HAT_PRESETS.size(), "jb": Settings.job if i == 0 else i * 2}
 	var frame := {"t": 0, "ph": Tuning.Phase.WARMUP, "ar": Tuning.ARENA_RADIUS, "aw": false, "p": players, "j": {}}
 	_background.render(frame, roster, 0, delta)
 
@@ -193,6 +194,37 @@ func _add_hat_button() -> void:
 		_background.reset_models())
 	_name.get_parent().add_child(b)
 	_name.get_parent().move_child(b, _name.get_index() + 1)
+
+
+## 직업: 누를 때마다 다음 직업 (테스트용으로 처음부터 전부 열림). 모자 버튼과 한 줄에 나란히 (메뉴가 길어지지 않게).
+## 직업 설명은 대기실 위쪽에 나온다
+func _add_job_button() -> void:
+	var parent := _name.get_parent()
+	var hat: Button = parent.get_child(_name.get_index() + 1)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	parent.add_child(row)
+	parent.move_child(row, hat.get_index())
+	parent.remove_child(hat)
+	row.add_child(hat)
+	hat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for btn: Button in [hat, b]:
+		btn.add_theme_font_override("font", Look.FONT_SMALL)
+		btn.add_theme_font_size_override("font_size", 9)
+	var show := func() -> void:
+		var job: Dictionary = Tuning.job(Settings.job)
+		b.text = "직업: %s ▶" % job["name"]
+		b.tooltip_text = job["desc"]
+		b.add_theme_color_override("font_color", job["color"])
+	show.call()
+	b.pressed.connect(func() -> void:
+		Settings.set_job((Settings.job + 1) % Tuning.JOBS.size())
+		show.call()
+		_background.reset_models())
+	row.add_child(b)
 
 
 ## "처음이라면: 따라 하기" (혼자 연습 버튼 위). 아직 안 해 봤으면 노란색으로 눈에 띄게

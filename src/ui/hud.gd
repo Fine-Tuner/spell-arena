@@ -17,6 +17,7 @@ signal rematch_requested              ## 경기 결과 화면에서 "한 판 더
 signal invite_requested               ## 온라인 방 대기실에서 "초대 링크 복사" (방장)
 signal card_requested(index: int)
 signal reroll_requested
+signal job_requested(job: int)        ## 대기실에서 직업 바꾸기
 signal leave_requested
 
 const FONT_SMALL := 9
@@ -52,6 +53,9 @@ var _spell_bar: SpellBar
 var _shop: ShopPanel
 var _pause: PauseMenu
 var _menu_button: Button
+var _job_button: Button               ## 대기실: 내 직업 (누르면 다음 직업)
+var _job_desc: Label
+var _my_job := 0
 
 var _feed_lines: Array[Dictionary] = []   ## {text, age}
 var _announce_age := 99.0
@@ -202,6 +206,27 @@ func _ready() -> void:
 		if sig == bot_level_requested:
 			_bot_level_button = b
 
+	# 대기실: 직업 바꾸기 (위쪽 가운데). 테스트용이라 처음부터 전부 고를 수 있다
+	_job_button = Button.new()
+	_job_button.focus_mode = Control.FOCUS_NONE
+	_job_button.add_theme_font_override("font", Look.FONT_SMALL)
+	_job_button.add_theme_font_size_override("font_size", FONT_SMALL)
+	_job_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_job_button.offset_left = -80
+	_job_button.offset_right = 80
+	_job_button.offset_top = 18
+	_job_button.offset_bottom = 34
+	_job_button.pressed.connect(func() -> void: job_requested.emit((_my_job + 1) % Tuning.JOBS.size()))
+	add_child(_job_button)
+	_job_desc = _label(FONT_SMALL)
+	_job_desc.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_job_desc.offset_left = -170
+	_job_desc.offset_right = 170
+	_job_desc.offset_top = 36
+	_job_desc.offset_bottom = 60
+	_job_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_job_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
 	_spell_bar = SpellBar.new()
 	var w := SpellBar.bar_width()
 	_spell_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -317,6 +342,13 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 
 	var mine: Dictionary = frame.get("p", {}).get(me, {})
 	var my_info: Dictionary = roster.get(me, {})
+	_my_job = int(my_info.get("jb", 0))
+	var job: Dictionary = Tuning.job(_my_job)
+	_job_button.visible = phase == Tuning.Phase.WARMUP and not tutorial_mode and not my_info.is_empty()
+	_job_desc.visible = _job_button.visible
+	_job_button.text = "직업: %s ▶" % job["name"]
+	_job_button.add_theme_color_override("font_color", job["color"])
+	_job_desc.text = job["desc"]
 	_spell_bar.set_state(mine, my_info.get("sp", {}), my_info.get("br", {}))
 	_shop.visible = phase == Tuning.Phase.SHOP and not my_info.is_empty()
 	if _shop.visible:
@@ -395,6 +427,9 @@ func on_event(ev: Dictionary, roster: Dictionary, me: int) -> void:
 				_flash_screen(Color(1, 0.2, 0.2, 0.35))
 		"phoenix":
 			show_banner("%s 불사조 부활!" % _name(roster, ev["id"]), Color("#ffb347"))
+		"job":
+			if ev["id"] != me:
+				_push_feed("%s → %s" % [_name(roster, ev["id"]), Tuning.job(int(ev["job"]))["name"]])
 		"duel":
 			show_banner("결투! %s vs %s" % [_name(roster, ev["a"]), _name(roster, ev["b"])], Color("#ff6a3d"))
 		"buy":
@@ -511,7 +546,8 @@ func _board_text(roster: Dictionary, me: int) -> String:
 	for id: int in roster:
 		var info: Dictionary = roster[id]
 		var mark := "▶ " if id == me else ""
-		lines.append("%s%s [%s]  %d승 %dG" % [mark, info.get("name", "?"), platform_label(info.get("pf", 0)), info.get("sc", 0), info.get("g", 0)])
+		lines.append("%s%s [%s·%s]  %d승 %dG" % [mark, info.get("name", "?"), platform_label(info.get("pf", 0)),
+			Tuning.job(int(info.get("jb", 0)))["name"], info.get("sc", 0), info.get("g", 0)])
 	return "\n".join(lines)
 
 

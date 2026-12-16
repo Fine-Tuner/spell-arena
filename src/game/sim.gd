@@ -67,14 +67,17 @@ func _init() -> void:
 
 # ─────────────────────────── 플레이어 관리 ───────────────────────────
 
-func add_player(id: int, player_name: String, platform: int, look: int = 0) -> PlayerState:
+func add_player(id: int, player_name: String, platform: int, look: int = 0, job: int = 0) -> PlayerState:
 	var p := PlayerState.new(id, _free_slot(), player_name, platform)
 	p.terrain = terrain
 	p.look = clampi(look, 0, Look.HAT_PRESETS.size() - 1)
+	p.set_job(job)
+	p.reset_spells()
 	players[id] = p
 	p.respawn(_spawn_point(p.slot, Tuning.MAX_PLAYERS))
 	if phase == Phase.WARMUP:
 		p.give_all_spells()
+		p.apply_job_augments()
 	else:
 		p.alive = false  # 진행 중인 경기에는 다음 라운드부터 참가
 	roster_dirty = true
@@ -114,13 +117,27 @@ func queue_input(id: int, input: PlayerInput) -> void:
 		queue.pop_front()
 
 
+## 직업 바꾸기 (대기실에서만). 체력·기본 증강이 바로 바뀐다
+func set_job(id: int, job: int) -> bool:
+	var p: PlayerState = players.get(id)
+	if p == null or phase != Phase.WARMUP or not Tuning.JOBS.has(job):
+		return false
+	p.set_job(job)
+	p.augments.clear()
+	p.apply_job_augments()
+	p.hp = p.max_hp
+	roster_dirty = true
+	_emit("job", {"id": id, "job": job})
+	return true
+
+
 ## 경기 시작 (대기실에서 2명 이상일 때만)
 func start_match() -> bool:
 	if phase != Phase.WARMUP or players.size() < Tuning.MIN_PLAYERS_TO_START:
 		return false
 	for p: PlayerState in players.values():
 		p.score = 0
-		p.gold = Tuning.GOLD_START
+		p.gold = Tuning.GOLD_START + int(Tuning.job(p.job)["gold"])
 		p.reset_spells()
 		for a in bonus_augments:
 			p.augments[a] = true
@@ -230,7 +247,7 @@ func auto_shop(id: int) -> void:
 
 func _deal_offers() -> void:
 	for p: PlayerState in players.values():
-		p.free_rerolls = Tuning.FREE_REROLLS
+		p.free_rerolls = int(Tuning.job(p.job)["rerolls"])
 		p.offer = _make_offer(p)
 	roster_dirty = true
 
@@ -407,6 +424,7 @@ func _return_to_warmup() -> void:
 		p.respawn(_spawn_point(p.slot, Tuning.MAX_PLAYERS))
 		p.give_all_spells()
 		p.augments.clear()
+		p.apply_job_augments()
 		p.offer.clear()
 	roster_dirty = true
 
@@ -552,7 +570,7 @@ func _kill(p: PlayerState) -> void:
 		multi = k.multi_kills
 		streak = k.round_kills
 		if k.has_aug(Tuning.Aug.FRENZY) and k.alive:   # 광란: 회복 + 잠깐 빨라짐
-			k.hp = minf(Tuning.PLAYER_MAX_HP, k.hp + Tuning.FRENZY_HEAL)
+			k.hp = minf(k.max_hp, k.hp + Tuning.FRENZY_HEAL)
 			k.frenzy_time = Tuning.FRENZY_TIME
 		roster_dirty = true
 	else:
@@ -586,7 +604,7 @@ func _check_round_end() -> void:
 	var comeback := {}
 	for p: PlayerState in players.values():
 		var outlived := p.death_order if not p.alive else _deaths
-		p.gold += Tuning.GOLD_ROUND + Tuning.GOLD_PER_PLACE * maxi(outlived, 0)
+		p.gold += Tuning.GOLD_ROUND + Tuning.GOLD_PER_PLACE * maxi(outlived, 0) + int(Tuning.job(p.job)["round_gold"])
 		var behind := top - p.score
 		if behind > 0:
 			p.gold += Tuning.GOLD_COMEBACK * behind
@@ -609,7 +627,7 @@ func _try_cast(p: PlayerState, spell: int) -> void:
 	var dir := aim.normalized() if aim.length() > 0.5 else Vector2.from_angle(p.facing)
 	p.facing = dir.angle()
 	p.cast_time = Tuning.CAST_ANIM_TIME
-	p.cooldowns[spell] = Tuning.spell_cooldown(spell, level, branch) * (Tuning.TIME_WARP_CD if p.has_aug(Tuning.Aug.TIME_WARP) else 1.0)
+	p.cooldowns[spell] = Tuning.spell_cooldown(spell, level, branch) * (Tuning.TIME_WARP_CD if p.has_aug(Tuning.Aug.TIME_WARP) else 1.0) * p.job_cooldown(spell)
 	_emit("cast", {"id": p.id, "spell": spell, "pos": p.position, "dir": dir})
 	# 그림자 분신: 화염구·유도탄은 분신들도 같은 방향으로 쏜다 (약하게)
 	if spell in [Tuning.Spell.FIREBALL, Tuning.Spell.HOMING]:
@@ -1236,7 +1254,7 @@ func _hit(victim: PlayerState, attacker_id: int, dir: Vector2, damage: float, kn
 	var attacker: PlayerState = players.get(attacker_id)
 	if attacker and attacker.buff == Tuning.Buff.GIANT:   # 초인: 더 세게 민다
 		knockback *= Tuning.GIANT_DEAL
-	if attacker and attacker.has_aug(Tuning.Aug.LAST_STAND) and attacker.hp <= Tuning.PLAYER_MAX_HP * Tuning.LAST_STAND_HP:
+	if attacker and attacker.has_aug(Tuning.Aug.LAST_STAND) and attacker.hp <= attacker.max_hp * Tuning.LAST_STAND_HP:
 		knockback *= Tuning.LAST_STAND_KNOCK   # 마지막 발악
 	var crit := _roll_crit(attacker)
 	if crit:
@@ -1246,7 +1264,7 @@ func _hit(victim: PlayerState, attacker_id: int, dir: Vector2, damage: float, kn
 	if damage_enabled():
 		victim.hp = maxf(0.0, victim.hp - damage)
 		if attacker and attacker != victim and attacker.alive and attacker.has_aug(Tuning.Aug.VAMP):   # 흡혈
-			attacker.hp = minf(Tuning.PLAYER_MAX_HP, attacker.hp + damage * Tuning.VAMP_RATIO)
+			attacker.hp = minf(attacker.max_hp, attacker.hp + damage * Tuning.VAMP_RATIO)
 	if attacker_id != 0:   # 개구리·술래는 처치 크레딧을 안 가져간다 (마지막으로 민 사람이 그대로)
 		victim.last_hitter = attacker_id
 	_emit("hit", {"id": victim.id, "by": attacker_id, "pos": victim.position, "dir": dir, "dmg": damage, "spell": spell, "crit": crit})
@@ -1274,7 +1292,7 @@ func snapshot() -> Dictionary:
 			"is": p.input.seq, "kv": p.knock_velocity,   # 클라이언트 예측 보정용
 			"wv": p.walk_velocity, "sk": p.stuck_time, "sd": p.stick_cooldown, "sl": p.in_slime,   # 빙판·끈적이 예측용
 			"bf": p.buff, "bt": p.buff_time,
-			"ms": p.aug_speed(), "wd": p.wind,   # 증강 속도·바람 (예측용)
+			"ms": p.aug_speed(), "wd": p.wind, "mh": p.max_hp,   # 증강 속도·바람 (예측용)
 		}
 	var js := {}
 	for proj in projectiles:
@@ -1308,7 +1326,7 @@ func roster() -> Dictionary:
 		r[id] = {
 			"slot": p.slot, "name": p.name, "pf": p.platform,
 			"sc": p.score, "g": p.gold, "sp": p.spells.duplicate(), "lk": p.look, "br": p.branches.duplicate(),
-			"au": p.augments.keys(), "of": p.offer.duplicate(true), "rr": p.free_rerolls,
+			"au": p.augments.keys(), "jb": p.job, "of": p.offer.duplicate(true), "rr": p.free_rerolls,
 		}
 	return r
 

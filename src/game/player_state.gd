@@ -17,6 +17,8 @@ var position := Vector2.ZERO
 var knock_velocity := Vector2.ZERO
 var facing := 0.0              ## 바라보는 방향 (라디안, Vector2.angle() 기준)
 var hp := Tuning.PLAYER_MAX_HP
+var max_hp := Tuning.PLAYER_MAX_HP   ## 직업마다 다르다
+var job := Tuning.Job.APPRENTICE        ## 직업 (Tuning.JOBS)
 var alive := true
 var moving := false
 var in_lava := false
@@ -82,7 +84,26 @@ func aug_speed() -> float:
 		m *= Tuning.HEAVY_SPEED
 	if frenzy_time > 0.0:
 		m *= Tuning.FRENZY_SPEED
-	return m
+	return m * float(Tuning.job(job)["speed"])
+
+
+## 직업을 정한다 (체력·시작 스킬·기본 증강이 바뀐다)
+func set_job(j: int) -> void:
+	job = j if Tuning.JOBS.has(j) else Tuning.Job.APPRENTICE
+	max_hp = float(Tuning.job(job)["hp"])
+	hp = minf(hp, max_hp) if hp > 0.0 else hp
+
+
+## 직업 기본 증강 (상점에서는 안 나온다)
+func apply_job_augments() -> void:
+	for a: int in Tuning.job(job)["augs"]:
+		augments[a] = true
+
+
+## 직업에 따른 스킬 쿨다운 배율
+func job_cooldown(spell: int) -> float:
+	var cd: Dictionary = Tuning.job(job)["cd"]
+	return float(cd.get(spell, cd.get(-1, 1.0)))
 
 var _done_target_seq := 0      ## 이미 도착했거나 취소된 우클릭 명령 번호
 var _done_cast_seq := 0        ## 이미 처리한 스킬 요청 번호
@@ -101,8 +122,9 @@ func reset_spells() -> void:
 	branches.clear()
 	augments.clear()
 	offer.clear()
-	for s in Tuning.STARTING_SPELLS:
+	for s: int in Tuning.job(job)["spells"]:
 		spells[s] = 1
+	apply_job_augments()
 	cooldowns.clear()
 
 
@@ -117,7 +139,7 @@ func give_all_spells() -> void:
 func respawn(at: Vector2) -> void:
 	position = at
 	knock_velocity = Vector2.ZERO
-	hp = Tuning.PLAYER_MAX_HP
+	hp = max_hp
 	alive = true
 	in_lava = false
 	shield_time = 0.0
@@ -195,7 +217,8 @@ func tick_timers(dt: float) -> void:
 
 ## 넉백을 받는다. 체력이 낮을수록 더 멀리 날아간다.
 func knock(dir: Vector2, strength: float) -> void:
-	var bonus := 1.0 + Tuning.LOW_HP_KNOCK_BONUS * (1.0 - hp / Tuning.PLAYER_MAX_HP)
+	var bonus := 1.0 + Tuning.LOW_HP_KNOCK_BONUS * (1.0 - hp / max_hp)
+	bonus *= float(Tuning.job(job)["take"])
 	bonus *= float(body()[3])   # 초인 덜, 비대·꼬마 더
 	if augments.has(Tuning.Aug.HEAVY):
 		bonus *= Tuning.HEAVY_TAKE

@@ -129,7 +129,7 @@ func _draw_player(id: int, p: Dictionary) -> void:
 	if int(p["fl"]) & PlayerState.FLAG_SHIELD:
 		draw_arc(pos, r + 5.0, 0.0, TAU, 20, Look.SPELL_COLORS[Tuning.Spell.REFLECT], 1.5)
 	# 체력바
-	var ratio := clampf(float(p.get("hp", Tuning.PLAYER_MAX_HP)) / Tuning.PLAYER_MAX_HP, 0.0, 1.0)
+	var ratio := clampf(float(p.get("hp", Tuning.PLAYER_MAX_HP)) / float(p.get("mh", Tuning.PLAYER_MAX_HP)), 0.0, 1.0)
 	var bar := Rect2(pos + Vector2(-8, -r - 5), Vector2(16, 2))
 	draw_rect(bar, Color(0, 0, 0, 0.6))
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), Look.hp_color(ratio))

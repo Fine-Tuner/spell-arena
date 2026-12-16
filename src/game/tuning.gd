@@ -338,3 +338,36 @@ const GIANT_START_TIME := 5.0
 
 # ── 연출용 규칙 (도파민) ──
 const MULTI_KILL_WINDOW := 4.0    ## 이 시간 안에 또 처치하면 더블·트리플 킬
+
+# ── 직업 (M13) ───────────────────────────────────────
+# 메뉴·대기실에서 고른다. 테스트용으로 처음부터 전부 열려 있다 (해금은 나중에).
+# 직업마다: 시작 스킬, 최대 체력, 걷기 속도 배율, 받는 넉백 배율, 기본 증강(상점에 안 나옴),
+# 스킬 쿨다운 배율(-1 = 모든 스킬), 시작·라운드 보너스 골드, 상점 무료 새로고침 수
+enum Job { APPRENTICE, PYRO, STORM, GUARD, ROGUE, ALCHEMIST, HUNTER }
+const JOBS := {
+	Job.APPRENTICE: {"name": "견습 마법사", "desc": "모든 쿨다운 -10% · 시작 골드 +6 · 새로고침 무료 3번",
+		"spells": [Spell.FIREBALL, Spell.BLINK], "hp": 100.0, "speed": 1.0, "take": 1.0, "augs": [], "cd": {-1: 0.9},
+		"gold": 6, "round_gold": 0, "rerolls": 3, "color": Color("#c9d3e0")},
+	Job.PYRO: {"name": "화염술사", "desc": "폭발·관통 화염구, 화염구 쿨 -20%",
+		"spells": [Spell.FIREBALL, Spell.BLINK], "hp": 100.0, "speed": 1.0, "take": 1.0, "augs": [Aug.FIRE_BLAST, Aug.PIERCE], "cd": {Spell.FIREBALL: 0.8},
+		"gold": 0, "round_gold": 0, "rerolls": 1, "color": Color("#ff7a1a")},
+	Job.STORM: {"name": "번개술사", "desc": "번개를 들고 시작 · 연쇄 번개 · 체력 80, 받는 넉백 +10%",
+		"spells": [Spell.FIREBALL, Spell.BLINK, Spell.LIGHTNING], "hp": 80.0, "speed": 1.0, "take": 1.1, "augs": [Aug.CHAIN], "cd": {},
+		"gold": 0, "round_gold": 0, "rerolls": 1, "color": Color("#ffe14d")},
+	Job.GUARD: {"name": "수호 기사", "desc": "반사막을 들고 시작 · 가시 반사막 · 느림",
+		"spells": [Spell.FIREBALL, Spell.BLINK, Spell.REFLECT], "hp": 100.0, "speed": 0.9, "take": 1.0, "augs": [Aug.SPIKE_SHIELD], "cd": {},
+		"gold": 0, "round_gold": 0, "rerolls": 1, "color": Color("#59c8ff")},
+	Job.ROGUE: {"name": "그림자 도적", "desc": "빠름 · 점멸 쿨 -45% · 착지 충격파",
+		"spells": [Spell.FIREBALL, Spell.BLINK], "hp": 100.0, "speed": 1.12, "take": 1.0, "augs": [Aug.BLINK_NOVA], "cd": {Spell.BLINK: 0.55},
+		"gold": 0, "round_gold": 0, "rerolls": 1, "color": Color("#9b6bff")},
+	Job.ALCHEMIST: {"name": "연금술사", "desc": "행운의 손 · 시작 골드 +8, 라운드마다 +3G · 체력 95",
+		"spells": [Spell.FIREBALL, Spell.BLINK], "hp": 95.0, "speed": 1.0, "take": 1.0, "augs": [Aug.LUCKY], "cd": {},
+		"gold": 8, "round_gold": 3, "rerolls": 1, "color": Color("#5ddf6a")},
+	Job.HUNTER: {"name": "사냥꾼", "desc": "유도탄을 들고 시작 · 치명타 +15% · 체력 90",
+		"spells": [Spell.FIREBALL, Spell.BLINK, Spell.HOMING], "hp": 90.0, "speed": 1.03, "take": 1.0, "augs": [Aug.CRIT_UP], "cd": {},
+		"gold": 0, "round_gold": 0, "rerolls": 1, "color": Color("#c77dff")},
+}
+
+
+static func job(j: int) -> Dictionary:
+	return JOBS.get(j, JOBS[Job.APPRENTICE])

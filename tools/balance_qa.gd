@@ -23,6 +23,10 @@ var _round_multi := false
 var _card_kinds := {"sp": 0, "up": 0, "au": 0}
 var _tier_bought := [0, 0, 0]
 var _no_hazards := false
+var _job_rounds := {}     ## {직업: 참가 라운드}
+var _job_wins := {}
+var _job_matches := {}
+var _job_match_wins := {}
 
 
 func _initialize() -> void:
@@ -50,7 +54,7 @@ func _play_match(count: int, level: int, seed_value: int) -> void:
 	var inputs := {}
 	for i in count:
 		var id := i + 1
-		sim.add_player(id, "B%d" % id, Tuning.Platform.BOT)
+		sim.add_player(id, "B%d" % id, Tuning.Platform.BOT, 0, (seed_value + i * 3) % Tuning.JOBS.size())
 		brains[id] = BotBrain.new(seed_value * 10 + id, level)
 		inputs[id] = PlayerInput.new()
 		sim.set_input(id, inputs[id])
@@ -93,6 +97,10 @@ func _play_match(count: int, level: int, seed_value: int) -> void:
 		was_shop = shop
 		if sim.phase == Tuning.Phase.WARMUP and tick > 10:
 			break
+	for p: PlayerState in sim.players.values():
+		_job_matches[p.job] = int(_job_matches.get(p.job, 0)) + 1
+		if p.id == sim.match_winner:
+			_job_match_wins[p.job] = int(_job_match_wins.get(p.job, 0)) + 1
 
 
 func _arena_stat(kind: int) -> Dictionary:
@@ -112,6 +120,9 @@ func _on_event(sim: Sim, ev: Dictionary, round_start: float, now: float) -> void
 				_multi_rounds += 1
 			var winner := int(ev.get("winner", 0))
 			for p: PlayerState in sim.players.values():
+				_job_rounds[p.job] = int(_job_rounds.get(p.job, 0)) + 1
+				if p.id == winner:
+					_job_wins[p.job] = int(_job_wins.get(p.job, 0)) + 1
 				for a: int in p.augments:
 					_aug_rounds[a] = int(_aug_rounds.get(a, 0)) + 1
 					if p.id == winner:
@@ -156,6 +167,13 @@ func _report(players: int, seconds: float) -> void:
 		print("  %-14s %3d  %5.1f초  %d/%d/%d  개구리 %.1f/판  총 %.1f/판  상자 %.1f/판  폭탄 %.2f/판" % [
 			Tuning.ARENA_NAMES[kind], st["rounds"], st["time"] / r, st["lava"], st["fall"], st["hp"],
 			float(st["frog_hits"]) / r, float(st["rl_shots"]) / r, float(st["pickups"]) / r, float(st["bombs"]) / r])
+	print("\n[직업] 라운드 승률 · 경기 우승률 (기준 %.0f%%)" % (base * 100.0))
+	for j: int in Tuning.JOBS:
+		var r := int(_job_rounds.get(j, 0))
+		var m := int(_job_matches.get(j, 0))
+		var rw := float(_job_wins.get(j, 0)) / maxi(r, 1)
+		var flag := "  ▲강함" if rw > base * 1.35 else ("  ▼약함" if rw < base * 0.7 else "")
+		print("  %-10s 라운드 %4d  승률 %4.0f%%  · 경기 %3d  우승 %4.0f%%%s" % [Tuning.JOBS[j]["name"], r, rw * 100.0, m, 100.0 * float(_job_match_wins.get(j, 0)) / maxi(m, 1), flag])
 	print("\n[증강] 산 횟수 · 가진 라운드 · 승률 (기준 %.0f%%) · 라운드당 처치" % (base * 100.0))
 	var rows := []
 	for a: int in Tuning.AUGMENTS:

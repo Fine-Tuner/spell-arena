@@ -208,6 +208,14 @@ static func hat_style(look: int) -> Dictionary:
 	return HAT_PRESETS[clampi(look, 0, HAT_PRESETS.size() - 1)][1]
 
 
+## 마법사 모습 = 모자 꾸미기 + 직업 색 지팡이 구슬
+static func wizard_style(roster: Dictionary, id: int) -> Dictionary:
+	var info: Dictionary = roster.get(id, {})
+	var st := hat_style(int(info.get("lk", 0))).duplicate()
+	st["orb_color"] = Tuning.job(int(info.get("jb", 0)))["color"]
+	return st
+
+
 static func hat_name(look: int) -> String:
 	return HAT_PRESETS[clampi(look, 0, HAT_PRESETS.size() - 1)][0]
 

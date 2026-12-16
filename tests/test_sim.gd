@@ -425,10 +425,11 @@ func test_full_round_and_match_flow() -> void:
 			t.check(_player(sim, 2).alive and _player(sim, 2).hp == Tuning.PLAYER_MAX_HP, "새 라운드엔 부활")
 	t.check(sim.phase == Tuning.Phase.MATCH_END and sim.match_winner == 1, "%d승이면 경기 종료" % Tuning.WIN_ROUNDS)
 	var gold_round1 := Tuning.GOLD_ROUND + Tuning.GOLD_PER_PLACE + Tuning.GOLD_KILL
-	t.check(_player(sim, 1).gold == gold_round1 * Tuning.WIN_ROUNDS, "승자 골드 (%d)" % _player(sim, 1).gold)
+	var start_gold := int(Tuning.job(Tuning.Job.APPRENTICE)["gold"])   # 기본 직업(견습)의 시작 골드
+	t.check(_player(sim, 1).gold == start_gold + gold_round1 * Tuning.WIN_ROUNDS, "승자 골드 (%d)" % _player(sim, 1).gold)
 	# 패자: 참가 보상 + 따라잡기 보너스 (1점, 2점, 3점 뒤진 채로 라운드가 끝남 → ×(1+2+3))
 	var comeback := Tuning.GOLD_COMEBACK * (Tuning.WIN_ROUNDS * (Tuning.WIN_ROUNDS + 1) / 2)
-	t.check(_player(sim, 2).gold == Tuning.GOLD_ROUND * Tuning.WIN_ROUNDS + comeback, "패자 골드 (%d)" % _player(sim, 2).gold)
+	t.check(_player(sim, 2).gold == start_gold + Tuning.GOLD_ROUND * Tuning.WIN_ROUNDS + comeback, "패자 골드 (%d)" % _player(sim, 2).gold)
 	_run(sim, Tuning.MATCH_END_TIME + 0.1)
 	t.check(sim.phase == Tuning.Phase.WARMUP, "경기가 끝나면 대기실로")
 
@@ -1069,6 +1070,7 @@ func test_buy_card_replaces_slot() -> void:
 func test_reroll_free_then_paid() -> void:
 	var sim := _card_shop_sim()
 	var p := _player(sim, 1)
+	p.free_rerolls = 1
 	p.gold = 5
 	t.check(sim.reroll(1) and p.gold == 5, "첫 새로고침은 공짜")
 	t.check(sim.reroll(1) and p.gold == 5 - Tuning.REROLL_COST, "두 번째부터 유료")
@@ -1227,3 +1229,52 @@ func test_multi_kill_event() -> void:
 	sim.step(DT)
 	var deaths := sim.take_events().filter(func(e: Dictionary) -> bool: return e["type"] == "death")
 	t.check(deaths.size() == 2 and deaths[0]["first"] and int(deaths[1]["multi"]) == 2, "첫 처치 → 더블 킬")
+
+
+
+# ─────────────────────────── M13 직업 ───────────────────────────
+
+func test_jobs_start_kits() -> void:
+	var sim := _sim(0)
+	for j: int in Tuning.JOBS:
+		sim.add_player(j + 1, "J%d" % j, Tuning.Platform.PC, 0, j)
+	sim.start_match()
+	for j: int in Tuning.JOBS:
+		var p := _player(sim, j + 1)
+		var data: Dictionary = Tuning.JOBS[j]
+		t.check(p.job == j and is_equal_approx(p.hp, data["hp"]) and is_equal_approx(p.max_hp, data["hp"]), "%s 체력 %d" % [data["name"], data["hp"]])
+		for s: int in data["spells"]:
+			t.check(p.spells.has(s), "%s 시작 스킬 %d" % [data["name"], s])
+		for a: int in data["augs"]:
+			t.check(p.has_aug(a), "%s 기본 증강" % data["name"])
+		t.check(p.gold == Tuning.GOLD_START + int(data["gold"]), "%s 시작 골드" % data["name"])
+	t.check(sim.roster()[Tuning.Job.PYRO + 1]["jb"] == Tuning.Job.PYRO, "명단에 직업")
+	t.check(sim.snapshot()["p"][Tuning.Job.STORM + 1]["mh"] == float(Tuning.JOBS[Tuning.Job.STORM]["hp"]), "스냅샷에 최대 체력")
+
+
+func test_job_stats_apply() -> void:
+	var sim := _sim(0)
+	sim.add_player(1, "Rogue", Tuning.Platform.PC, 0, Tuning.Job.ROGUE)
+	sim.add_player(2, "Guard", Tuning.Platform.PC, 0, Tuning.Job.GUARD)
+	sim.add_player(3, "Storm", Tuning.Platform.PC, 0, Tuning.Job.STORM)
+	var rogue := _player(sim, 1)
+	var guard := _player(sim, 2)
+	var storm := _player(sim, 3)
+	t.check(rogue.aug_speed() > 1.1 and guard.aug_speed() < 0.95, "도적은 빠르고 기사는 느리다")
+	storm.hp = storm.max_hp
+	guard.knock(Vector2.RIGHT, 100.0)
+	storm.knock(Vector2.RIGHT, 100.0)
+	t.check(storm.knock_velocity.x > guard.knock_velocity.x, "번개술사가 더 멀리 밀린다 (받는 넉백 +10%)")
+	t.check(rogue.job_cooldown(Tuning.Spell.BLINK) < 1.0, "도적 점멸 쿨다운 감소")
+
+
+func test_job_change_only_in_warmup() -> void:
+	var sim := _sim(2)
+	t.check(sim.set_job(1, Tuning.Job.STORM), "대기실에서 바꿀 수 있다")
+	t.check(_player(sim, 1).has_aug(Tuning.Aug.CHAIN), "번개술사 기본 증강이 바로 붙는다")
+	sim.start_match()
+	t.check(_player(sim, 1).spells.has(Tuning.Spell.LIGHTNING), "경기 시작 때 번개를 들고 시작")
+	t.check(not sim.set_job(1, Tuning.Job.GUARD), "경기 중에는 못 바꾼다")
+	sim.phase = Tuning.Phase.SHOP
+	sim._deal_offers()
+	t.check(_player(sim, 1).offer.all(func(c: Dictionary) -> bool: return c.is_empty() or c["k"] != "au" or int(c["a"]) != Tuning.Aug.CHAIN), "가진 기본 증강은 카드로 안 나온다")

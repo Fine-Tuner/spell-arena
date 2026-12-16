@@ -9,6 +9,7 @@ var volume := 0.8              ## 0~1 (전체 음량)
 var music := 0.7               ## 0~1 (배경음악, 전체 음량에 곱해진다)
 var tutorial_done := false     ## 첫 판 따라 하기를 끝냈나 (메뉴 버튼 강조 여부)
 var hat := 0                   ## 모자 꾸미기 (Look.HAT_PRESETS 번호)
+var job := 0                   ## 직업 (Tuning.Job)
 var bot_level := 1             ## 연습용 봇 난이도 (BotBrain.Level: 0 쉬움, 1 보통, 2 어려움)
 
 
@@ -25,6 +26,7 @@ func _ready() -> void:
 		bot_level = cfg.get_value("game", "bot_level", 1)
 		tutorial_done = cfg.get_value("game", "tutorial_done", false)
 		hat = cfg.get_value("game", "hat", 0)
+		job = cfg.get_value("game", "job", 0)
 	_apply()
 
 
@@ -44,6 +46,11 @@ func set_fullscreen(on: bool) -> void:
 
 func set_hat(look: int) -> void:
 	hat = look
+	_save()
+
+
+func set_job(j: int) -> void:
+	job = j
 	_save()
 
 
@@ -83,4 +90,5 @@ func _save() -> void:
 	cfg.set_value("game", "bot_level", bot_level)
 	cfg.set_value("game", "tutorial_done", tutorial_done)
 	cfg.set_value("game", "hat", hat)
+	cfg.set_value("game", "job", job)
 	cfg.save(PATH)
