@@ -59,9 +59,9 @@ func cast(spell: int, aim_world: Vector2) -> void:
 	state.cast_seq += 1
 
 
-## 조준 없이 바라보는 방향으로 시전 (모바일 탭)
-func cast_forward(spell: int) -> void:
-	cast(spell, own_position + Vector2.from_angle(own_facing) * 100.0)
+## 조준 없이 바라보는 방향으로 시전 (모바일 탭). reach = 조준점까지 거리
+func cast_forward(spell: int, reach: float = 100.0) -> void:
+	cast(spell, own_position + Vector2.from_angle(own_facing) * reach)
 
 
 ## 화면에 그려지는 내 캐릭터·상대 정보를 받아둔다
@@ -75,18 +75,6 @@ func observe(frame: Dictionary, my_id: int) -> void:
 	for id: int in players:
 		if id != my_id and (int(players[id]["fl"]) & PlayerState.FLAG_ALIVE) != 0:
 			enemy_positions.append(players[id]["pos"])
-
-
-## 가장 가까운 상대 위치. 없으면 바라보는 방향 앞
-func nearest_enemy_or_forward() -> Vector2:
-	var best := own_position + Vector2.from_angle(own_facing) * 100.0
-	var best_dist := INF
-	for pos in enemy_positions:
-		var d := own_position.distance_to(pos)
-		if d < best_dist:
-			best_dist = d
-			best = pos
-	return best
 
 
 func _mouse_world() -> Vector2:

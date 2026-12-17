@@ -6,7 +6,7 @@
 //   3) 조준: 화염구 버튼을 8방향으로 끌어 쏘면 화면에서 그 방향으로 날아가는가
 //
 // 위치는 "그려진 픽셀"로 찾는다: 내 마법사 로브 색 픽셀들의 무게중심, 화염구는 밝은 주황 픽셀의 무게중심.
-// 사용법: node tools/web_qa/qa.mjs [저장폴더] [--url=http://...] [--only=idle,move,aim]
+// 사용법: node tools/web_qa/qa.mjs [저장폴더] [--url=http://...] [--only=idle,move,aim,tap] [--portrait]  (tap = 걷다가 멈춘 뒤 탭 → 바라보는 방향으로 나가나)
 //   build/web 을 직접 띄운다 (먼저 godot로 웹 내보내기). --url 을 주면 그 주소(예: 배포된 사이트)를 연다.
 import { chromium } from 'playwright-core'
 import { PNG } from 'pngjs'
@@ -18,7 +18,7 @@ import os from 'node:os'
 const args = process.argv.slice(2)
 const OUT = args.find((a) => !a.startsWith('--')) || path.join(os.tmpdir(), 'spell-web-qa')
 const opt = (k) => (args.find((a) => a.startsWith(`--${k}=`)) || '').split('=').slice(1).join('=')
-const ONLY = (opt('only') || 'idle,move,aim').split(',')
+const ONLY = (opt('only') || 'idle,move,aim,tap').split(',')
 fs.mkdirSync(OUT, { recursive: true })
 const PORTRAIT = args.includes('--portrait')       // 세로로 들고 할 때
 const THROTTLE = Number(opt('throttle') || 1)      // CPU 느리게 (폰 성능 흉내, 예: 4)
@@ -476,6 +476,33 @@ async function aimTest(k, walkDir) {
   } else savePng(frames[3], path.join(OUT, `aim_miss_${k}${walkDir ? '_walk' : ''}.png`))
   say(`[QA aim${walkDir ? '+걷기' : ''}] 끈 (${dx.toFixed(2)},${dy.toFixed(2)}) [가운데서 (${ox},${oy}) 눌러서] → 게임 속 발사(화면 환산) 오차 ${err.toFixed(1)}° | 화면 픽셀 오차 ${isNaN(perr) ? '추적 실패' : perr.toFixed(1) + '°'} (${track2.length}프레임)`)
 }
+// 탭 발사: 한 방향으로 걷다가 멈춘 뒤 공격 버튼을 "탭"만 → 바라보는 방향(=걸었던 방향)으로 나가야 한다 (자동 추적 없음)
+const tapErr = []
+async function tapTest(k) {
+  const [dx, dy] = DIRS[k]
+  await touch('touchStart', [[...css(...STICK), 0]])
+  await sleep(30)
+  await touch('touchMove', [[...css(STICK[0] + dx * 30, STICK[1] + dy * 30), 0]])
+  await sleep(350)
+  await touch('touchEnd', [])
+  await sleep(250)
+  const from = logs.length
+  await touch('touchStart', [[...css(...FIRE_BTN), 1]])
+  await sleep(60)
+  await touch('touchEnd', [])
+  await sleep(250)
+  const pr = projLines(from, logs.length)
+  if (!pr.length) { say(`[QA tap] 걸은 방향 (${dx.toFixed(2)},${dy.toFixed(2)}) → 화염구가 안 나감`); return }
+  const [vx, vy] = toScreenDir(Math.cos(pr[0].a), Math.sin(pr[0].a))
+  const err = angDiff(Math.atan2(dy, dx), Math.atan2(vy, vx))
+  tapErr.push(err)
+  say(`[QA tap] 걸은 방향 (${dx.toFixed(2)},${dy.toFixed(2)}) 뒤 탭 → 바라보는 방향과 발사 방향 오차 ${err.toFixed(1)}°`)
+}
+if (ONLY.includes('tap')) {
+  for (let k = 0; k < DIRS.length; k++) { await goCenter(); await tapTest(k); await sleep(1500) }
+  say(`[QA tap RESULT] 탭 발사 ${tapErr.length}/8, 최대 오차 ${tapErr.length ? Math.max(...tapErr).toFixed(1) : 'NaN'}°`)
+}
+
 if (ONLY.includes('aim')) {
   for (let k = 0; k < DIRS.length; k++) { await goCenter(); await aimTest(k); await sleep(1500) }
   for (let k = 0; k < DIRS.length; k++) { await goCenter(); await aimTest(k, DIRS[(k + 2) % 8]); await sleep(1500) }

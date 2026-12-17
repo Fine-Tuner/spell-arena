@@ -3,7 +3,7 @@ extends Control
 ## 모바일 조작.
 ##   왼쪽 아래: 늘 보이는 고정 조이스틱. 그 근처를 누르고 끌면 이동 (조이스틱 자리는 움직이지 않는다)
 ##   오른쪽 아래: 스킬 버튼. 누른 채 끌면 조준선이 보이고 떼면 그 방향으로 시전.
-##               그냥 탭하면 가장 가까운 적에게 자동 조준 (반사막은 즉시, 점멸은 바라보는 방향)
+##               그냥 탭하면 내 캐릭터가 바라보는 방향으로 시전 (반사막은 즉시). 자동 추적은 하지 않는다 (유저 요청)
 ##
 ## 손가락마다 index가 있어서 조이스틱과 스킬 버튼을 동시에 누를 수 있다 (멀티터치).
 ## 실제 시전은 LocalInput.cast()로 — 키보드로 누른 것과 똑같이 호스트에 전달된다.
@@ -162,10 +162,10 @@ func _cast_aimed() -> void:
 		match _aim_spell:
 			Tuning.Spell.REFLECT:
 				input.cast(_aim_spell, me)
-			Tuning.Spell.BLINK:
-				input.cast_forward(_aim_spell)
-			_:
-				input.cast(_aim_spell, input.nearest_enemy_or_forward())
+			Tuning.Spell.HOMING:   # 유도탄은 바라보는 방향 앞쪽에서 가까운 적을 쫓는다
+				input.cast_forward(_aim_spell, 200.0)
+			_:   # 화염구·번개·점멸: 바라보는 방향으로 (방향만 쓰니 조준점은 멀리)
+				input.cast_forward(_aim_spell, 1000.0)
 		return
 	var dir := _aim_direction()
 	# 방향만 쓰는 스킬은 조준점을 멀리 찍는다: 참가자 화면의 내 위치와 방장 쪽 내 위치가 조금 달라도 방향이 거의 안 틀어진다
