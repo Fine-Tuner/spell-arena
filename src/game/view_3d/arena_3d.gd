@@ -44,6 +44,9 @@ const LOOKS := {
 		[Color(0.03, 0.05, 0.12), Color(0.08, 0.14, 0.28), Color(0.2, 0.3, 0.5), Color(0.7, 0.8, 1.0)], Color("#fff07a")],
 	Tuning.Arena.DONUT: [Color(0.86, 0.62, 0.38), Color(0.80, 0.56, 0.33), Color(0.55, 0.33, 0.2), Color(1.0, 0.45, 0.12),
 		[Color(0.30, 0.05, 0.05), Color(0.70, 0.14, 0.05), Color(0.98, 0.42, 0.08), Color(1.0, 0.82, 0.38)], Color("#ff7a2a")],
+	# 1:1 결투장: 모래빛 원형 경기장
+	Tuning.Arena.DUEL: [Color(0.80, 0.68, 0.52), Color(0.74, 0.62, 0.47), Color(0.52, 0.42, 0.31), Color(1.0, 0.45, 0.12),
+		[Color(0.30, 0.05, 0.05), Color(0.70, 0.14, 0.05), Color(0.98, 0.42, 0.08), Color(1.0, 0.82, 0.38)], Color("#ff7a2a")],
 	Tuning.Arena.PILLARS: [Color(0.45, 0.47, 0.44), Color(0.39, 0.41, 0.38), Color(0.24, 0.27, 0.23), Color(1.0, 0.45, 0.12),
 		[Color(0.30, 0.05, 0.05), Color(0.70, 0.14, 0.05), Color(0.98, 0.42, 0.08), Color(1.0, 0.82, 0.38)], Color("#ff7a2a")],
 }
@@ -107,6 +110,19 @@ func set_kind(new_kind: int, pools: Array) -> void:
 	_pool_centers.clear()
 	if _hole:
 		_hole.visible = kind == Tuning.Arena.DONUT
+	_platform.visible = kind != Tuning.Arena.DUEL
+	for ring in _rings:
+		ring.queue_free()
+	_rings.clear()
+	_ring_bases.clear()
+	if kind == Tuning.Arena.DUEL:   # 결투장: 큰 발판 대신 작은 원형 경기장 여러 개 (각자 가장자리가 달아오른다)
+		for pool: Vector3 in pools:
+			var mat: ShaderMaterial = _floor_mat.duplicate()
+			mat.set_shader_parameter("center", Vector2(pool.x, pool.y))
+			var ring := MeshKit.add(self, MeshKit.cylinder(BASE_RADIUS, BASE_RADIUS, PLATFORM_HEIGHT, 48), Vector3(pool.x, -PLATFORM_HEIGHT / 2.0, pool.y), mat)
+			_rings.append(ring)
+			_ring_bases.append(pool)
+		return
 	for pool: Vector3 in pools:
 		var root := Node3D.new()
 		root.position = Vector3(pool.x, 0.012, pool.y)
@@ -136,7 +152,48 @@ func set_kind(new_kind: int, pools: Array) -> void:
 
 
 var _platform_depth := 1.0
+var _rings: Array[MeshInstance3D] = []   ## 결투장 경기장 발판들
+var _ring_bases: Array[Vector3] = []     ## [x, z, 처음 반지름] (m)
 var _hole: MeshInstance3D   ## 도넛 맵 가운데 용암 구멍
+
+
+var _jail_root: Node3D
+var _jail_key := ""
+var _walls: Array = [[], []]   ## 팀별 벽 겹 [MeshInstance3D] (0 = 감옥 쪽)
+
+
+## 결투장 감옥: cells = [Vector3(x, z, 팀)] (m), walls = 팀별 남은 벽 겹 수, wall_xs = [팀][겹] 벽 x (m), half = 팀별 벽 반 길이 (m)
+func set_jails(cells: Array, walls: Array, wall_xs: Array, half: Array) -> void:
+	var key := str(cells)
+	if key != _jail_key:
+		_jail_key = key
+		if _jail_root:
+			_jail_root.queue_free()
+		_jail_root = Node3D.new()
+		add_child(_jail_root)
+		_walls = [[], []]
+		var cell_r := Tuning.JAIL_CELL * 0.05
+		for c: Vector3 in cells:
+			var team := int(c.z)
+			var mat: ShaderMaterial = _floor_mat.duplicate()
+			mat.set_shader_parameter("center", Vector2(c.x, c.y))
+			mat.set_shader_parameter("radius", cell_r)
+			var disc := MeshKit.add(_jail_root, MeshKit.cylinder(cell_r, cell_r, PLATFORM_HEIGHT, 24), Vector3(c.x, -PLATFORM_HEIGHT / 2.0, c.y), mat)
+			disc.name = "JailFloor"
+			var tint: Color = Look.TEAM_COLORS[team].darkened(0.2)
+			for k in 12:   # 쇠창살 (팀 색, 뚜껑 없이 → 안의 캐릭터가 보인다)
+				var a := TAU * k / 12.0
+				MeshKit.add(_jail_root, MeshKit.cylinder(0.025, 0.025, 0.8, 6), Vector3(c.x + cos(a) * cell_r, 0.4, c.y + sin(a) * cell_r), MeshKit.toon_material(tint, false))
+		if not cells.is_empty():
+			for t in 2:
+				for layer in Tuning.JAIL_WALLS:
+					var len_m: float = half[t] * 2.0
+					var shade := Color("#9a8f7d").lerp(Look.TEAM_COLORS[t], 0.25 + 0.1 * layer)
+					var wall := MeshKit.add(_jail_root, MeshKit.box(Vector3(0.24, 0.6, len_m)), Vector3(wall_xs[t][layer], 0.3, 0.0), MeshKit.toon_material(shade))
+					_walls[t].append(wall)
+	for t in 2:
+		for layer in _walls[t].size():
+			(_walls[t][layer] as Node3D).visible = layer < int(walls[t])
 
 
 ## 통통 버섯이 밟히면 갓이 출렁 (화면 연출)
@@ -162,6 +219,20 @@ func random_pool_point() -> Vector3:
 ## radius = 미터 단위 아레나 반지름, warning = 곧 줄어듦
 func set_state(radius: float, warning: bool) -> void:
 	_platform.scale = Vector3(radius, _platform_depth, radius)
+	var blink_on := 1.0 if warning and fmod(Time.get_ticks_msec() / 1000.0, 0.4) < 0.2 else 0.0
+	if not _rings.is_empty():   # 결투장: 경기장마다 같은 비율로 줄고, 조명은 경기장 둘레에 나눠 단다
+		var k := radius / (Tuning.ARENA_RADIUS * 0.05)
+		for i in _rings.size():
+			var b := _ring_bases[i]
+			_rings[i].scale = Vector3(b.z * k, 1.0, b.z * k)
+			var mat := _rings[i].material_override as ShaderMaterial
+			mat.set_shader_parameter("radius", b.z * k)
+			mat.set_shader_parameter("warning", blink_on)
+		for i in _edge_lights.size():
+			var b2 := _ring_bases[i % _ring_bases.size()]
+			var a2 := TAU * i / _edge_lights.size() + i
+			_edge_lights[i].position = Vector3(b2.x + cos(a2) * (b2.z * k + 0.6), 0.2, b2.y + sin(a2) * (b2.z * k + 0.6))
+		return
 	if _hole and _hole.visible:   # 도넛 구멍도 아레나와 같은 비율로 줄어든다
 		var hr := Terrain.hole_radius(radius / 0.05) * 0.05
 		_hole.scale = Vector3(hr, 1.0, hr)

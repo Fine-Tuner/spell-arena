@@ -841,6 +841,7 @@ func test_supply_drop_and_buffs() -> void:
 	_run(sim, Tuning.SUPPLY_FIRST + 0.05)
 	t.check(sim.pickups.size() == 1 and sim.pickups[0]["fall"] > 0.0, "보급 예고 (그림자)")
 	var pk: Dictionary = sim.pickups[0]
+	pk["kind"] = Tuning.Buff.GIANT   # 내용은 무작위라 (황금 상자 같은 즉시 효과는 buff가 안 남음) 초인으로 고정
 	_player(sim, 1).position = pk["pos"]
 	_run(sim, 0.5)
 	t.check(sim.pickups.size() == 1, "떨어지기 전에는 못 줍는다")
@@ -1622,3 +1623,146 @@ func test_new_maps_rules() -> void:
 	sim = _arena_sim(Tuning.Arena.STORM)
 	_run(sim, Tuning.STORM_FIRST + 0.1)
 	t.check(sim.meteors.any(func(mm: Dictionary) -> bool: return mm.get("b", false)), "뇌우: 번개 예고")
+
+
+# ─────────────────────────── 팀전 ───────────────────────────
+
+func _team_sim(count: int, arena: int = Tuning.Arena.NORMAL) -> Sim:
+	var sim := _sim(count)
+	sim.forced_arena = arena
+	sim.hazards_enabled = false
+	sim.set_team_mode(true)
+	sim.start_match()
+	sim.phase = Tuning.Phase.FIGHT
+	return sim
+
+
+func test_team_assign_and_no_friendly_fire() -> void:
+	var sim := _team_sim(4)
+	t.check([1, 2, 3, 4].map(func(id: int) -> int: return _player(sim, id).team) == [0, 1, 0, 1], "자리 순서대로 레드·블루 번갈아")
+	var a := _player(sim, 1)
+	var mate := _player(sim, 3)
+	var foe := _player(sim, 2)
+	a.position = Tuning.ARENA_CENTER
+	mate.position = Tuning.ARENA_CENTER + Vector2(40, 0)
+	foe.position = Tuning.ARENA_CENTER + Vector2(0, 90)
+	_player(sim, 4).position = Tuning.ARENA_CENTER + Vector2(0, -120)
+	_fire(sim, 1, mate.position)
+	_run(sim, 0.6)
+	t.check(is_equal_approx(mate.hp, mate.max_hp) and mate.knock_velocity.length() < 1.0, "팀원은 안 맞는다 (통과)")
+	_fire(sim, 3, foe.position)   # (P1은 쿨타임 중이라 팀원 P3가 쏜다)
+	_run(sim, 0.8)
+	t.check(foe.hp < foe.max_hp, "상대 팀은 맞는다")
+
+
+func test_team_round_end() -> void:
+	var sim := _team_sim(4)
+	_player(sim, 2).hp = 0.0
+	sim.step(DT)
+	t.check(sim.phase == Tuning.Phase.FIGHT, "상대 팀이 남아 있으면 계속")
+	_player(sim, 1).hp = 0.0
+	_player(sim, 4).hp = 0.0
+	sim.step(DT)
+	t.check(sim.phase == Tuning.Phase.ROUND_END and sim.round_winner_team == 0, "한 팀만 남으면 그 팀 승리")
+	t.check(sim.team_scores == [1, 0] and _player(sim, 1).score == 1 and _player(sim, 3).score == 1 and _player(sim, 2).score == 0, "죽은 팀원도 같이 1점")
+
+
+func test_duel_map() -> void:
+	var sim := _team_sim(4, Tuning.Arena.DUEL)
+	sim._begin_round()   # 결투장 배치 (감옥) 다시
+	sim.phase = Tuning.Phase.FIGHT
+	t.check(sim.terrain["pools"].size() == 1, "가운데 경기장 하나")
+	var fighters := {}
+	var prisoners := {}
+	for id in [1, 2, 3, 4]:
+		var p := _player(sim, id)
+		if p.jailed:
+			prisoners[p.team] = p
+		else:
+			fighters[p.team] = p
+	t.check(fighters.size() == 2 and prisoners.size() == 2, "팀마다 한 명은 경기장, 한 명은 감옥")
+	t.check(sim.jail_walls == [Tuning.JAIL_WALLS, Tuning.JAIL_WALLS], "감옥 앞 4중 벽")
+	var red: PlayerState = fighters[0]
+	var blue_jail: PlayerState = prisoners[1]
+	t.check(red.position.x < Tuning.ARENA_CENTER.x and blue_jail.position.x > Tuning.ARENA_CENTER.x + 150.0, "레드는 왼쪽, 블루 감옥은 오른쪽")
+	# 감옥: 용암이 아니고, 칸 안에서 살짝만 움직인다
+	_input(sim, blue_jail.id).move_dir = Vector2.UP
+	_run(sim, 1.0)
+	t.check(not blue_jail.in_lava and blue_jail.hp == blue_jail.max_hp, "감옥은 용암이 아니다")
+	t.check(blue_jail.position.distance_to(blue_jail.jail_pos) <= Tuning.JAIL_ROOM + 0.1, "감옥 칸 안에서만 움직인다")
+	_input(sim, blue_jail.id).move_dir = Vector2.ZERO
+	blue_jail.position = blue_jail.jail_pos
+	# 경기장 사람은 감옥 쪽으로 걸어가지 못한다
+	var blue: PlayerState = fighters[1]
+	blue.position = Vector2(Tuning.jail_wall_x(1, Tuning.JAIL_WALLS - 1) - 2.0, Tuning.ARENA_CENTER.y)
+	sim.step(DT)
+	t.check(blue.position.x <= Tuning.jail_wall_x(1, Tuning.JAIL_WALLS - 1) - Tuning.JAIL_BARRIER + 0.1, "감옥 벽 너머로는 못 간다")
+	blue.position = Tuning.ARENA_CENTER + Vector2(0, 60)
+	# 레드가 블루 감옥을 쏜다: 한 발에 한 겹씩, 4발이면 벽이 다 깨진다
+	red.position = Tuning.ARENA_CENTER + Vector2(40, 0)
+	for i in Tuning.JAIL_WALLS:
+		red.cooldowns.clear()
+		_cast(sim, red.id, Tuning.Spell.FIREBALL, blue_jail.position)
+		_run(sim, 1.0)
+	t.check(sim.jail_walls[1] == 0 and sim.jail_walls[0] == Tuning.JAIL_WALLS, "4발에 블루 감옥 벽이 다 깨진다 (레드 벽은 그대로)")
+	t.check(blue_jail.alive, "벽을 깨는 동안 감옥 안은 안전")
+	red.cooldowns.clear()
+	_cast(sim, red.id, Tuning.Spell.FIREBALL, blue_jail.position)
+	_run(sim, 1.0)
+	t.check(not blue_jail.alive, "벽이 없으면 맞히는 순간 탈락")
+	# 레드 경기장 사람이 지면 레드 감옥에서 다음 사람이 나온다
+	var red_jail: PlayerState = prisoners[0]
+	red.hp = 0.0
+	sim.step(DT)
+	t.check(not red_jail.jailed and red_jail.alive and Terrain.nearest_ring(sim.terrain, red_jail.position, sim.arena_radius).z > 0.0, "다음 팀원이 경기장으로 나온다")
+	# 팀전이 아니거나 사람이 적으면 결투장은 안 나온다
+	var ffa := _sim(4)
+	t.check(not ffa._duel_allowed(), "개인전엔 결투장 없음")
+	var small := _sim(2)
+	small.set_team_mode(true)
+	t.check(not small._duel_allowed(), "1:1 팀전엔 결투장 없음")
+	t.check(sim._duel_allowed(), "2:2 팀전엔 결투장 가능")
+
+
+# ─────────────────────────── 밖으로 날아간 뒤 돌아오기 (버그 수정) ───────────────────────────
+
+func test_wall_does_not_pin_after_knockback() -> void:
+	var sim := _box_sim()
+	var a := _player(sim, 1)
+	a.position = Vector2(Tuning.ARENA_CENTER.x, Tuning.WORLD_SIZE.y - 20.0)   # 아레나 아래 용암 띠
+	a.knock_velocity = Vector2(0, 600)   # 아래 월드 끝으로 세게
+	_run(sim, 0.15)
+	t.check(absf(a.knock_velocity.y) < 1.0, "월드 끝에 부딪히면 그쪽 넉백은 사라진다")
+	var y0 := a.position.y
+	_input(sim, 1).move_dir = Vector2.UP
+	_run(sim, 0.3)
+	t.check(y0 - a.position.y > 15.0, "벽에 붙어 있어도 바로 걸어 나온다")
+
+
+func test_lava_pull_cannot_trap() -> void:
+	var sim := _box_sim()
+	var a := _player(sim, 1)
+	var out := Tuning.ARENA_CENTER + Vector2(sim.arena_radius + 25.0, 0)
+	a.position = out
+	sim.vortices.append({"id": 999, "pos": out + Vector2(40, 0), "owner": 2, "life": 5.0, "range": Tuning.GRAVITY_RANGE, "pull": Tuning.GRAVITY_PULL})
+	_input(sim, 1).move_dir = Vector2.LEFT   # 발판 쪽으로
+	_run(sim, 1.0)
+	t.check(a.position.x < out.x - 20.0, "용암 위에서 중력장에 끌려도 발판 쪽으로 걸어 돌아온다")
+
+
+func test_hold_right_click_keeps_moving() -> void:
+	if not InputMap.has_action("move_to"):
+		InputMap.add_action("move_to")
+	var li := LocalInput.new()   # (트리 밖: 마우스 위치는 0,0)
+	li._holding_move = true   # 게임 화면에서 우클릭을 누른 상태
+	Input.action_press("move_to")
+	li.sample()
+	var s1 := li.state.target_seq
+	li.sample()
+	t.check(li.state.target_seq > s1, "우클릭을 누르고 있으면 매 틱 목표를 다시 준다 (계속 걷기)")
+	Input.action_release("move_to")
+	li.sample()
+	var s2 := li.state.target_seq
+	li.sample()
+	t.check(li.state.target_seq == s2 and not li._holding_move, "떼면 멈춘다 (마지막 목표까지만)")
+	li.free()

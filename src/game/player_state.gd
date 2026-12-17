@@ -75,6 +75,12 @@ var rewind_sample := 0.0
 var rewind_used := false
 var quake_done := false        ## 지진: 이번 라운드에 했나
 var pad_cd := 0.0              ## 통통 버섯: 다시 튕기기까지
+var charge_time := 0.0         ## [F] 몸통 박치기: 돌진 남은 시간
+var charge_dir := Vector2.RIGHT
+var charge_hit := {}
+var team := -1                 ## 팀전: 0·1 (개인전 -1)
+var jailed := false            ## 결투장: 감옥에서 대기 중 (스킬 못 씀, 투사체에 맞으면 바로 탈락)
+var jail_pos := Vector2.ZERO   ## 감옥 칸 중심
 var underdog := false          ## 역전의 용사: 이번 라운드 꼴찌인가 (라운드 시작 때 정해짐)
 
 
@@ -90,12 +96,20 @@ func radius() -> float:
 
 ## 스킬을 쓸 수 있나 (자는 중·얼음·유령은 못 쏜다)
 func can_cast() -> bool:
-	return buff != Tuning.Buff.SLEEP and buff != Tuning.Buff.GHOST and frozen_time <= 0.0
+	return buff != Tuning.Buff.SLEEP and buff != Tuning.Buff.GHOST and frozen_time <= 0.0 and not jailed
 
 
 ## 걸을 수 있나 (자는 중·얼음은 못 걷는다)
 func walk_allowed() -> bool:
 	return buff != Tuning.Buff.SLEEP and frozen_time <= 0.0
+
+
+## 이 스킬을 바꾸는 "스킬 변신" 증강 (없으면 -1)
+func xform(spell: int) -> int:
+	for a: int in augments:
+		if int(Tuning.AUGMENTS[a].get("xform", -1)) == spell:
+			return a
+	return -1
 
 
 func has_aug(a: int) -> bool:
@@ -169,6 +183,7 @@ func give_all_spells() -> void:
 
 func respawn(at: Vector2) -> void:
 	position = at
+	jailed = false
 	knock_velocity = Vector2.ZERO
 	hp = max_hp
 	alive = true
@@ -200,6 +215,8 @@ func respawn(at: Vector2) -> void:
 	trampoline_used = false
 	coin_rain = 0
 	phase_time = 0.0
+	charge_time = 0.0
+	charge_hit.clear()
 	shield_burst_timer = -1.0
 	storm_timer = Tuning.STORM_INTERVAL
 	rewind_hist.clear()
@@ -270,7 +287,7 @@ func tick_timers(dt: float) -> void:
 
 ## 넉백을 받는다. 체력이 낮을수록 더 멀리 날아간다.
 func knock(dir: Vector2, strength: float) -> void:
-	if buff == Tuning.Buff.GHOST or phase_time > 0.0:   # 유령·유령 걸음: 아무것도 안 닿는다
+	if buff == Tuning.Buff.GHOST or phase_time > 0.0 or jailed:   # 유령·유령 걸음·감옥: 아무것도 안 닿는다
 		return
 	var bonus := 1.0 + Tuning.LOW_HP_KNOCK_BONUS * (1.0 - hp / max_hp)
 	bonus *= float(Tuning.job(job)["take"])
@@ -292,6 +309,8 @@ func step_movement(dt: float, can_walk: bool) -> void:
 	stuck_time = maxf(0.0, stuck_time - dt)
 	stick_cooldown = maxf(0.0, stick_cooldown - dt)
 	var speed_mult := float(body()[2]) * aug_speed()
+	if jailed:
+		speed_mult *= Tuning.JAIL_SPEED
 	if slime:
 		speed_mult *= Tuning.SLIME_SLOW
 	var target := _walk_velocity(dt) * speed_mult if can_walk and stuck_time <= 0.0 and walk_allowed() else Vector2.ZERO
@@ -304,7 +323,9 @@ func step_movement(dt: float, can_walk: bool) -> void:
 	else:
 		walk_velocity = target
 	# 강하게 밀려나는 중에는 걷기로 버티기 어렵다
-	var control := clampf(1.0 - knock_velocity.length() / Tuning.KNOCK_CONTROL_SPEED, Tuning.KNOCK_MIN_CONTROL, 1.0)
+	# 용암 위에서는 넉백 중에도 걷기가 더 잘 먹는다 (밖으로 날아간 뒤 돌아올 수 있게)
+	var min_control := Tuning.LAVA_MIN_CONTROL if in_lava else Tuning.KNOCK_MIN_CONTROL
+	var control := clampf(1.0 - knock_velocity.length() / Tuning.KNOCK_CONTROL_SPEED, min_control, 1.0)
 	var walk := walk_velocity * control
 	position += (walk + knock_velocity + wind) * dt
 	var damping := Tuning.KNOCK_DAMPING
@@ -316,7 +337,20 @@ func step_movement(dt: float, can_walk: bool) -> void:
 	if knock_velocity.length() < Tuning.KNOCK_STOP_SPEED:
 		knock_velocity = Vector2.ZERO
 	var r := Tuning.PLAYER_RADIUS
-	position = position.clamp(Vector2(r, r), Tuning.WORLD_SIZE - Vector2(r, r))
+	var clamped := position.clamp(Vector2(r, r), Tuning.WORLD_SIZE - Vector2(r, r))
+	# 월드 끝(보이지 않는 벽)에 부딪히면 그쪽으로 가던 넉백·미끄러짐을 없앤다.
+	# (예전: 벽에 붙은 채 넉백 속도가 남아 걷기 조작이 15%로 묶여 한동안 꼼짝 못 했다)
+	if clamped.x != position.x:
+		knock_velocity.x = 0.0
+		walk_velocity.x = 0.0
+	if clamped.y != position.y:
+		knock_velocity.y = 0.0
+		walk_velocity.y = 0.0
+	position = clamped
+	if jailed:   # 감옥: 칸 안에서만 살짝 움직인다
+		position = jail_pos + (position - jail_pos).limit_length(Tuning.JAIL_ROOM)
+	else:
+		position = Terrain.keep_off_jails(terrain, position)
 	position = Terrain.push_out_pillars(terrain, position, radius())   # 돌기둥 숲
 	moving = walk.length_squared() > 1.0
 	if moving and cast_time <= 0.0:

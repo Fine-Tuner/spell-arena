@@ -59,6 +59,9 @@ func _copy_motion_state(entry: Dictionary) -> void:
 	_ghost.speed_override = entry.get("ms", 1.0)
 	_ghost.wind = entry.get("wd", Vector2.ZERO)
 	_ghost.frozen_time = entry.get("fz", 0.0)
+	_ghost.jailed = entry.get("jl", false)
+	_ghost.jail_pos = entry.get("jp", Vector2.ZERO)
+	_ghost.in_lava = (int(entry.get("fl", 0)) & PlayerState.FLAG_LAVA) != 0   # 용암 위 걷기 조작 (호스트와 같게)
 
 
 ## 호스트 스냅샷(가장 최신, 보간 전)의 내 항목으로 보정

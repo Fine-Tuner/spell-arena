@@ -12,7 +12,7 @@ const TRACKS := {
 	"redlight": preload("res://assets/bgm/redlight.ogg"),
 }
 ## 맵(Tuning.Arena 순서) → 곡
-const ARENA_TRACKS := ["normal", "ice", "abyss", "slime", "redlight", "shop", "redlight", "abyss", "normal", "ice"]
+const ARENA_TRACKS := ["normal", "ice", "abyss", "slime", "redlight", "shop", "redlight", "abyss", "normal", "ice", "abyss"]
 const BASE_DB := -9.0          ## 효과음보다 작게
 const FADE := 0.8
 

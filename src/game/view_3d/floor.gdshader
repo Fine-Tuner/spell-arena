@@ -10,6 +10,7 @@ uniform vec4 hot : source_color = vec4(1.0, 0.45, 0.12, 1.0);
 uniform float tile = 0.9;
 uniform float bands = 3.0;
 uniform float radius = 7.5;     // 현재 아레나 반지름 (m)
+uniform vec2 center = vec2(0.0); // 발판 중심 (결투장의 작은 경기장은 제각각)
 uniform float warning = 0.0;    // 축소 경고 깜빡임 (0~1)
 
 void fragment() {
@@ -26,7 +27,7 @@ void fragment() {
 		float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
 		col = h > 0.5 ? stone_a.rgb : stone_b.rgb;
 		if (f.x < 0.06 || f.y < 0.08) col = grout.rgb;
-		float d = length(w.xz);
+		float d = length(w.xz - center);
 		if (d > radius - 0.35) {   // 가장자리 띠
 			col = mix(col, hot.rgb, 0.75);
 			glow = 0.7 + warning * 1.5;

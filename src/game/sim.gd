@@ -38,6 +38,9 @@ var fight_time := 0.0          ## 이번 전투가 시작되고 지난 시간
 var pickups: Array[Dictionary] = []   ## [{id, pos, kind, fall(떨어지기까지), life}]
 var meteors: Array[Dictionary] = []   ## [{id, pos, t(떨어지기까지)}]
 var clones: Array[Dictionary] = []    ## 그림자 분신 [{id, owner, pos, life}] (주인을 따라 움직이고 같이 쏜다)
+var team_mode := false         ## 팀전 (레드 0 · 블루 1). 대기실에서 방장이 켠다
+var team_scores := [0, 0]
+var round_winner_team := -1
 var bonus_augments: Array[int] = []   ## 개발용(--augs=): 경기 시작 때 모두에게 주는 증강
 var forced_buff := -1          ## 개발용(--buff=): 상자 내용 고정
 var hazards_enabled := true    ## 맵 기믹(바람·개구리·무궁화) (테스트에서 끌 수 있다)
@@ -52,6 +55,8 @@ var tornadoes: Array[Dictionary] = []   ## 회오리 [{id, pos, vel, life, owner
 var peels: Array[Dictionary] = []       ## 바나나 껍질 [{id, pos, owner, life}]
 var pets := {}                          ## 개구리 친구 {주인 id: 위치}
 var vortices: Array[Dictionary] = []    ## 블랙홀 [{id, pos, owner, life}]
+var jail_walls := [0, 0]                ## 결투장: 레드·블루 감옥 앞에 남은 벽 겹 수
+var jail_cells: Array = []              ## 결투장: 감옥 칸 [Vector3(x, y, 팀)]
 var mines: Array[Dictionary] = []       ## 지뢰 [{id, pos, owner, life, arm}]
 var _ice_wind := Vector2.ZERO           ## 빙판 바람 (끌어당기는 힘과 합쳐 wind 칸으로)
 var _storm_timer := Tuning.STORM_FIRST
@@ -81,6 +86,10 @@ func add_player(id: int, player_name: String, platform: int, look: int = 0, job:
 	p.set_job(job)
 	p.reset_spells()
 	players[id] = p
+	if team_mode:   # 팀전 대기실에 들어오면 사람이 적은 팀으로
+		var reds := players.values().filter(func(o: PlayerState) -> bool: return o.team == 0).size()
+		var blues := players.values().filter(func(o: PlayerState) -> bool: return o.team == 1).size()
+		p.team = 0 if reds <= blues else 1
 	p.respawn(_spawn_point(p.slot, Tuning.MAX_PLAYERS))
 	if phase == Phase.WARMUP:
 		p.give_all_spells()
@@ -138,10 +147,28 @@ func set_job(id: int, job: int) -> bool:
 	return true
 
 
+## 팀전 켜기/끄기 (대기실에서만). 켜면 자리 순서대로 레드·블루를 번갈아 나눈다
+func set_team_mode(on: bool) -> bool:
+	if phase != Phase.WARMUP:
+		return false
+	team_mode = on
+	_assign_teams()
+	roster_dirty = true
+	return true
+
+
+func _assign_teams() -> void:
+	var list := _players_by_slot()
+	for i in list.size():
+		list[i].team = i % 2 if team_mode else -1
+
+
 ## 경기 시작 (대기실에서 2명 이상일 때만)
 func start_match() -> bool:
 	if phase != Phase.WARMUP or players.size() < Tuning.MIN_PLAYERS_TO_START:
 		return false
+	_assign_teams()
+	team_scores = [0, 0]
 	for p: PlayerState in players.values():
 		p.score = 0
 		p.gold = Tuning.GOLD_START + int(Tuning.job(p.job)["gold"])
@@ -279,6 +306,8 @@ func _card_pool(p: PlayerState) -> Array:
 		var data: Dictionary = Tuning.AUGMENTS[a]
 		if p.augments.has(a) or (int(data["needs"]) >= 0 and not p.spells.has(int(data["needs"]))):
 			continue
+		if data.has("xform") and p.xform(int(data["xform"])) >= 0:   # 한 키에 변신은 하나만
+			continue
 		var tier := int(data["tier"])
 		pool.append([{"k": "au", "a": a, "tier": tier, "price": Tuning.TIER_PRICE[tier]}, Tuning.TIER_WEIGHT[tier]])
 	return pool
@@ -393,7 +422,7 @@ func _update_phase(dt: float) -> void:
 		Phase.ROUND_END:
 			if match_winner != 0:
 				_set_phase(Phase.MATCH_END, Tuning.MATCH_END_TIME)
-				_emit("match_end", {"winner": match_winner})
+				_emit("match_end", {"winner": match_winner, "team": players[match_winner].team if players.has(match_winner) else -1})
 			else:
 				_set_phase(Phase.SHOP, Tuning.SHOP_TIME)
 				_deal_offers()
@@ -415,15 +444,24 @@ func _begin_round() -> void:
 	_choose_arena()
 	_reset_arena()
 	var list := _players_by_slot()
+	# 시작 위치는 매 판 무작위: 순서를 섞고 원 전체를 아무 각도만큼 돌린다 (서로 같은 간격은 유지 → 붙어서 시작하지 않는다)
+	for i in range(list.size() - 1, 0, -1):
+		var j := rng.randi() % (i + 1)
+		var tmp := list[i]
+		list[i] = list[j]
+		list[j] = tmp
+	_spawn_turn = rng.randf() * TAU
 	var top := 0
 	for q: PlayerState in list:
 		top = maxi(top, q.score)
 	for i in list.size():
-		list[i].respawn(_spawn_point(i, list.size()))
+		list[i].respawn(_spawn_point(i, list.size(), _spawn_turn))
 		list[i].underdog = top > 0 and list[i].score < top and list[i].score == list.map(func(q: PlayerState) -> int: return q.score).min()
 		if list[i].has_aug(Tuning.Aug.GIANT_START):   # 거인의 시작: 카운트다운 + 5초 동안 초인
 			list[i].buff = Tuning.Buff.GIANT
 			list[i].buff_time = Tuning.COUNTDOWN_TIME + Tuning.GIANT_START_TIME
+	if arena_kind == Tuning.Arena.DUEL:
+		_jail_players(list)
 	_set_phase(Phase.COUNTDOWN, Tuning.COUNTDOWN_TIME)
 	_emit("round_start", {"round": round_number, "arena": arena_kind})
 
@@ -454,6 +492,8 @@ func _reset_arena() -> void:
 	pets.clear()
 	vortices.clear()
 	mines.clear()
+	jail_walls = [0, 0]
+	jail_cells.clear()
 	_ice_wind = Vector2.ZERO
 	_storm_timer = Tuning.STORM_FIRST
 	fight_time = 0.0
@@ -481,8 +521,22 @@ func _choose_arena() -> void:
 	if round_number <= 1:
 		_set_arena(Tuning.Arena.NORMAL)
 		return
-	var choices: Array = Tuning.Arena.values().filter(func(k: int) -> bool: return k != arena_kind)
+	# 1:1 결투장은 팀전 전용 (팀마다 2명 이상), 나머지 맵 사이에서 무작위
+	if _duel_allowed() and arena_kind != Tuning.Arena.DUEL and rng.randf() < Tuning.DUEL_CHANCE:
+		_set_arena(Tuning.Arena.DUEL)
+		return
+	var choices: Array = Tuning.Arena.values().filter(func(k: int) -> bool: return k != arena_kind and k != Tuning.Arena.DUEL)
 	_set_arena(choices[rng.randi() % choices.size()])
+
+
+func _duel_allowed() -> bool:
+	if not team_mode or players.size() < Tuning.DUEL_MIN_PLAYERS:
+		return false
+	var counts := [0, 0]
+	for p: PlayerState in players.values():
+		if p.team >= 0:
+			counts[p.team] += 1
+	return counts[0] >= 2 and counts[1] >= 2
 
 
 func _set_arena(kind: int) -> void:
@@ -495,6 +549,8 @@ func _set_arena(kind: int) -> void:
 			pools = Terrain.random_pools(rng, Tuning.MUSHROOM_COUNT, Tuning.MUSHROOM_RADIUS)
 		Tuning.Arena.PILLARS:
 			pools = Terrain.random_pools(rng, Tuning.PILLAR_COUNT, Tuning.PILLAR_RADIUS)
+		Tuning.Arena.DUEL:   # 가운데 경기장 하나 (감옥은 라운드 시작 때)
+			pools = Tuning.duel_rings()
 	terrain = Terrain.make(kind, pools)
 	for p: PlayerState in players.values():
 		p.terrain = terrain
@@ -546,7 +602,7 @@ func _update_lava(dt: float) -> void:
 	for p: PlayerState in players.values():
 		if not p.alive:
 			continue
-		p.in_lava = p.position.distance_to(Tuning.ARENA_CENTER) > arena_radius or Terrain.in_hole(terrain, p.position, arena_radius)
+		p.in_lava = not p.jailed and Terrain.off_floor(terrain, p.position, arena_radius)
 		if p.in_lava and damage_enabled() and (_rewind(p) or _trampoline(p)):   # 되감기·트램펄린: 한 번은 돌아온다
 			p.in_lava = false
 			continue
@@ -566,7 +622,7 @@ func _check_deaths() -> void:
 
 func _kill(p: PlayerState) -> void:
 	# 불사조 깃털: 라운드마다 한 번, 쓰러지면 가운데에서 다시 일어난다
-	if p.has_aug(Tuning.Aug.PHOENIX) and not p.phoenix_used and phase == Phase.FIGHT:
+	if p.has_aug(Tuning.Aug.PHOENIX) and not p.phoenix_used and phase == Phase.FIGHT and not p.jailed and arena_kind != Tuning.Arena.DUEL:
 		var from := p.position
 		p.phoenix_used = true
 		p.position = Tuning.ARENA_CENTER
@@ -606,6 +662,9 @@ func _kill(p: PlayerState) -> void:
 		first = false
 	_emit("death", {"id": p.id, "by": killer, "pos": p.position, "lava": p.in_lava, "fall": p.in_lava and arena_kind == Tuning.Arena.ABYSS,
 		"multi": multi, "streak": streak, "first": first})
+	if arena_kind == Tuning.Arena.DUEL and phase == Phase.FIGHT and not p.jailed:   # 결투장: 감옥에서 다음 팀원이 나온다
+		_release_next(p.team)
+	p.jailed = false
 	if p.has_aug(Tuning.Aug.LAST_WILL):   # 자폭: 탈락한 자리가 펑
 		_emit("last_will", {"id": p.id, "pos": p.position})
 		_nova(p, p.position, Tuning.LAST_WILL_RADIUS, Tuning.LAST_WILL_KNOCK, 0.0, -11)
@@ -616,7 +675,7 @@ func _kill(p: PlayerState) -> void:
 		_emit("revenge", {"id": p.id, "target": killer, "from": p.position, "to": k2.position})
 		_hit(k2, p.id, out if out != Vector2.ZERO else Vector2.RIGHT, Tuning.REVENGE_DAMAGE, Tuning.REVENGE_KNOCK, -7)
 	# 둘만 남으면 "결투!" (3명 이상으로 시작한 판에서만)
-	if phase == Phase.FIGHT and not _duel_announced and players.size() > 2:
+	if phase == Phase.FIGHT and not _duel_announced and players.size() > 2 and not team_mode:
 		var left := players.values().filter(func(o: PlayerState) -> bool: return o.alive)
 		if left.size() == 2:
 			_duel_announced = true
@@ -630,11 +689,26 @@ func _check_round_end() -> void:
 	for p: PlayerState in players.values():
 		if p.alive:
 			survivors.append(p)
-	if survivors.size() > 1:
-		return
-	round_winner = survivors[0].id if survivors.size() == 1 else 0
-	if round_winner != 0:
-		players[round_winner].score += 1
+	round_winner_team = -1
+	if team_mode:   # 팀전: 살아남은 사람이 모두 한 팀이면 그 팀 승리 (팀원 모두 1점)
+		var teams := {}
+		for p in survivors:
+			teams[p.team] = true
+		if teams.size() > 1:
+			return
+		round_winner = survivors[0].id if not survivors.is_empty() else 0
+		if not survivors.is_empty():
+			round_winner_team = survivors[0].team
+			team_scores[round_winner_team] += 1
+			for p: PlayerState in players.values():
+				if p.team == round_winner_team:
+					p.score += 1
+	else:
+		if survivors.size() > 1:
+			return
+		round_winner = survivors[0].id if survivors.size() == 1 else 0
+		if round_winner != 0:
+			players[round_winner].score += 1
 	# 골드: 참가 보상 + 나보다 먼저 죽은 사람 수만큼 보너스 + 1등보다 뒤진 점수만큼 따라잡기 보너스
 	var top := 0
 	for p: PlayerState in players.values():
@@ -651,7 +725,7 @@ func _check_round_end() -> void:
 			match_winner = p.id
 	roster_dirty = true
 	_set_phase(Phase.ROUND_END, Tuning.ROUND_END_TIME)
-	_emit("round_end", {"winner": round_winner, "cb": comeback})
+	_emit("round_end", {"winner": round_winner, "cb": comeback, "team": round_winner_team})
 
 
 # ─────────────────────────── 스킬 ───────────────────────────
@@ -673,7 +747,13 @@ func _try_cast(p: PlayerState, spell: int) -> void:
 		meteors.append({"id": _next_event_id, "pos": at, "t": Tuning.METEOR_WARN, "o": p.id})
 		_next_event_id += 1
 		_emit("chaos", {"id": p.id, "pos": at})
-	_emit("cast", {"id": p.id, "spell": spell, "pos": p.position, "dir": dir})
+	var xf := p.xform(spell)
+	if xf >= 0:
+		p.cooldowns[spell] *= float(Tuning.XFORM_CD.get(xf, 1.0))
+	_emit("cast", {"id": p.id, "spell": spell, "pos": p.position, "dir": dir, "xf": xf})
+	if xf >= 0:   # 스킬 변신: 원래 스킬 대신
+		_cast_xform(p, xf, spell, level, branch, dir)
+		return
 	# 그림자 분신: 화염구·유도탄은 분신들도 같은 방향으로 쏜다 (약하게)
 	if spell in [Tuning.Spell.FIREBALL, Tuning.Spell.HOMING]:
 		for c in clones:
@@ -778,12 +858,21 @@ func _cast_lightning(p: PlayerState, level: int, dir: Vector2, branch: int = 0) 
 	var victim: PlayerState = null
 	var best := INF
 	for other: PlayerState in players.values():
-		if other == p or not other.alive:
+		if other == p or not other.alive or _same_team(other, p) or other.jailed:
 			continue
 		var t := Geometry2D.segment_intersects_circle(from, to, other.position, other.radius() + 2.0)
 		if t >= 0.0 and t < best:
 			best = t
 			victim = other
+	if arena_kind == Tuning.Arena.DUEL:   # 결투장: 번개는 감옥 벽에 막힌다 (벽은 투사체로만 깬다)
+		for side in [-1.0, 1.0]:
+			var wx := Tuning.jail_wall_x(0 if side < 0 else 1, Tuning.JAIL_WALLS - 1)
+			if (to.x - wx) * side > 0.0 and (from.x - wx) * side <= 0.0 and absf(to.x - from.x) > 0.01:
+				var k := (wx - from.x) / (to.x - from.x)
+				if victim == null or k < best:
+					victim = null
+					to = from + (to - from) * k
+					best = k
 	if victim:
 		to = from + (to - from) * best
 		if victim.shield_time > 0.0:
@@ -796,7 +885,7 @@ func _cast_lightning(p: PlayerState, level: int, dir: Vector2, branch: int = 0) 
 		var next: PlayerState = null
 		var near := Tuning.CHAIN_RANGE
 		for other: PlayerState in players.values():
-			if other == p or other == victim or not other.alive:
+			if other == p or other == victim or not other.alive or other.jailed or _same_team(other, p):
 				continue
 			var d := other.position.distance_to(victim.position)
 			if d < near:
@@ -813,8 +902,8 @@ func _cast_lightning(p: PlayerState, level: int, dir: Vector2, branch: int = 0) 
 
 
 ## 점멸: 조준 지점 쪽으로 순간이동 (최대 사거리까지). 넉백 관성은 그대로 남는다.
-func _blink(p: PlayerState, level: int, dir: Vector2, branch: int = 0) -> void:
-	var max_range := Tuning.spell_stat(Tuning.Spell.BLINK, "range", level, branch)
+func _blink(p: PlayerState, level: int, dir: Vector2, branch: int = 0, range_mult: float = 1.0) -> void:
+	var max_range := Tuning.spell_stat(Tuning.Spell.BLINK, "range", level, branch) * range_mult
 	var aim_dist := p.position.distance_to(p.input.cast_aim)
 	var dist := minf(max_range, aim_dist) if aim_dist > 1.0 else max_range
 	var from := p.position
@@ -828,8 +917,9 @@ func _blink(p: PlayerState, level: int, dir: Vector2, branch: int = 0) -> void:
 func _nearest_enemy(owner_id: int, point: Vector2) -> int:
 	var best_id := 0
 	var best := INF
+	var me: PlayerState = players.get(owner_id)
 	for p: PlayerState in players.values():
-		if p.id == owner_id or not p.alive:
+		if p.id == owner_id or not p.alive or _same_team(p, me) or p.jailed:
 			continue
 		var d := point.distance_to(p.position)
 		if d < best:
@@ -866,8 +956,13 @@ func _update_projectiles(dt: float) -> void:
 			var k := clampf(1.0 - proj.life / maxf(proj.max_life, 0.01), 0.0, 1.0)
 			proj.radius = proj.base_radius * (1.0 + Tuning.SNOWBALL_GROW * k)
 			proj.knockback = proj.base_knock * (1.0 + Tuning.SNOWBALL_POWER * k)
+		var prev_pos := proj.position
 		proj.position += proj.velocity * dt
 		proj.life -= dt
+		if arena_kind == Tuning.Arena.DUEL and _hit_jail_wall(proj, prev_pos):   # 감옥 벽 한 겹이 깨진다
+			proj.dead = true
+			_emit("clash", {"pos": proj.position})
+			continue
 		if Terrain.hits_pillar(terrain, proj.position, proj.radius):   # 돌기둥에 막힌다
 			proj.dead = true
 			_emit("clash", {"pos": proj.position})
@@ -881,6 +976,13 @@ func _update_projectiles(dt: float) -> void:
 			continue
 		if proj.life <= 0.0 or not Rect2(Vector2.ZERO, Tuning.WORLD_SIZE).grow(20.0).has_point(proj.position):
 			proj.dead = true
+			if proj.bomb:   # 튕튕 폭탄: 끝에서 크게 펑
+				_emit("bomb_land", {"pos": proj.position, "id": proj.owner})
+				_nova(players.get(proj.owner), proj.position, Tuning.BOUNCE_RADIUS, proj.knockback, proj.damage, -12)
+				continue
+			if proj.grav:
+				_make_gravity(proj)
+				continue
 			if proj.split and not proj.child and proj.life <= 0.0:
 				_split(proj, 0)
 			_emit("fizzle", {"pos": proj.position, "spell": proj.kind})
@@ -894,7 +996,7 @@ func _update_projectiles(dt: float) -> void:
 			continue
 		for j in range(i + 1, projectiles.size()):
 			var b := projectiles[j]
-			if b.dead or a.owner == b.owner:
+			if b.dead or a.owner == b.owner or a.bomb or b.bomb or _same_team(players.get(a.owner), players.get(b.owner)):   # 튕튕 폭탄은 공중, 같은 팀은 안 부딪힌다
 				continue
 			if a.position.distance_to(b.position) < a.radius + b.radius:
 				a.dead = true
@@ -921,12 +1023,23 @@ func _update_projectiles(dt: float) -> void:
 		if proj.dead:
 			continue
 		for p: PlayerState in players.values():
-			if not p.alive or p.id == proj.owner or p.id in proj.hit_ids or p.buff == Tuning.Buff.GHOST or p.phase_time > 0.0:   # 유령은 통과
+			if proj.bomb or not p.alive or p.id == proj.owner or _same_team(p, players.get(proj.owner)) or p.id in proj.hit_ids or p.buff == Tuning.Buff.GHOST or p.phase_time > 0.0:   # 유령·튕튕 폭탄은 통과
 				continue
 			if proj.position.distance_to(p.position) < proj.radius + p.radius():
+				if p.jailed:   # 감옥에서 맞으면 바로 탈락
+					p.last_hitter = proj.owner
+					p.hp = 0.0
+					proj.dead = true
+					_emit("hit", {"id": p.id, "by": proj.owner, "pos": p.position, "dir": proj.velocity.normalized(), "dmg": 99.0, "spell": proj.kind, "crit": true})
+					_emit("jail_hit", {"id": p.id, "by": proj.owner, "pos": p.position})
+					break
 				if p.shield_time > 0.0 or (p.has_aug(Tuning.Aug.MIRROR) and rng.randf() < Tuning.MIRROR_CHANCE):   # 거울 피부: 가끔 저절로 반사
 					_reflect(proj, p)
 				else:
+					if proj.grav:   # 중력장 구슬: 맞은 자리에 중력장
+						_make_gravity(proj)
+						proj.dead = true
+						break
 					_hit(p, proj.owner, proj.velocity.normalized(), proj.damage, proj.knockback, proj.kind)
 					_on_projectile_hit(proj, p)
 					if proj.blast:
@@ -943,6 +1056,13 @@ func _update_projectiles(dt: float) -> void:
 
 
 ## 맞은 순간 증강: 얼음 화염구·분열·블랙홀 유도탄·위치 교환탄
+func _make_gravity(proj: Projectile) -> void:
+	vortices.append({"id": _next_event_id, "pos": proj.position, "owner": proj.owner, "life": Tuning.GRAVITY_TIME,
+		"range": Tuning.GRAVITY_RANGE, "pull": Tuning.GRAVITY_PULL})
+	_next_event_id += 1
+	_emit("vortex", {"pos": proj.position, "big": true})
+
+
 func _on_projectile_hit(proj: Projectile, victim: PlayerState) -> void:
 	var owner: PlayerState = players.get(proj.owner)
 	if proj.ice:
@@ -1010,7 +1130,7 @@ func _on_fight_start() -> void:
 func _instant_box(p: PlayerState, kind: int) -> void:
 	match kind:
 		Tuning.Buff.SWAP:   # 아무나 한 명과 자리 바꾸기
-			var others: Array = players.values().filter(func(o: PlayerState) -> bool: return o != p and o.alive)
+			var others: Array = players.values().filter(func(o: PlayerState) -> bool: return o != p and o.alive and not o.jailed)
 			if others.is_empty():
 				return
 			var o: PlayerState = others[rng.randi() % others.size()]
@@ -1143,6 +1263,7 @@ func _update_box_effects(dt: float) -> void:
 			_emit("tornado_end", {"pos": t["pos"]})
 	tornadoes = tornadoes.filter(func(t: Dictionary) -> bool: return not t.get("dead", false))
 	_update_weird_augments(dt, pull)
+	_update_charges(dt)
 	if arena_kind == Tuning.Arena.CAROUSEL and hazards_enabled:   # 회전목마: 가장자리일수록 옆으로 흘러간다
 		for p: PlayerState in players.values():
 			if p.alive:
@@ -1150,7 +1271,23 @@ func _update_box_effects(dt: float) -> void:
 				pull[p.id] = (pull.get(p.id, Vector2.ZERO) as Vector2) + off.orthogonal().normalized() * Tuning.CAROUSEL_SPEED * clampf(off.length() / Tuning.ARENA_RADIUS, 0.0, 1.2)
 	# 끌어당기는 힘은 빙판 바람과 합쳐 wind 칸으로 (이동 규칙이 쓰고, 스냅샷 wd로 참가자 예측도 같게)
 	for p: PlayerState in players.values():
-		p.wind = (_ice_wind + (pull.get(p.id, Vector2.ZERO) as Vector2)) if p.alive and p.buff != Tuning.Buff.GHOST else Vector2.ZERO
+		p.wind = (_ice_wind + (pull.get(p.id, Vector2.ZERO) as Vector2)) if p.alive and p.buff != Tuning.Buff.GHOST and not p.jailed else Vector2.ZERO
+		if p.in_lava and p.wind != Vector2.ZERO:   # 용암 위: 발판 반대쪽으로 끌리는 힘이 걷기를 못 이기게 (갇혀서 못 돌아오는 일 방지)
+			var inward := _inward(p.position)
+			var cap := Tuning.PLAYER_SPEED * p.aug_speed() * float(p.body()[2]) * Tuning.LAVA_PULL_CAP
+			var away := -p.wind.dot(inward)
+			if away > cap:
+				p.wind += inward * (away - cap)
+
+
+## 용암에서 가장 가까운 발판으로 돌아가는 방향 (도넛 구멍이면 바깥쪽, 결투장이면 가장 가까운 경기장)
+func _inward(pos: Vector2) -> Vector2:
+	if Terrain.in_hole(terrain, pos, arena_radius):
+		var out := pos - Tuning.ARENA_CENTER
+		return out.normalized() if out.length() > 0.5 else Vector2.RIGHT
+	var home := Terrain.nearest_ring(terrain, pos, arena_radius)
+	var d := Vector2(home.x, home.y) - pos
+	return d.normalized() if d.length() > 0.5 else Vector2.ZERO
 
 
 ## 재채기: 앞쪽 부채꼴을 날리고 나는 뒤로
@@ -1261,8 +1398,8 @@ func _update_weird_augments(dt: float, pull: Dictionary) -> void:
 			if not o.alive or o.id == v["owner"]:
 				continue
 			var d: Vector2 = (v["pos"] as Vector2) - o.position
-			if d.length() < Tuning.BLACKHOLE_RANGE and d.length() > 2.0:
-				pull[o.id] = (pull.get(o.id, Vector2.ZERO) as Vector2) + d.normalized() * Tuning.BLACKHOLE_PULL
+			if d.length() < float(v.get("range", Tuning.BLACKHOLE_RANGE)) and d.length() > 2.0:
+				pull[o.id] = (pull.get(o.id, Vector2.ZERO) as Vector2) + d.normalized() * float(v.get("pull", Tuning.BLACKHOLE_PULL))
 				o.last_hitter = int(v["owner"])
 		if v["life"] <= 0.0:
 			v["dead"] = true
@@ -1326,6 +1463,95 @@ func _split(proj: Projectile, exclude: int) -> void:
 		projectiles.append(c)
 
 
+# ─────────────────────────── 스킬 변신 (M18) ───────────────────────────
+
+## 키 하나의 스킬이 완전히 다른 스킬로 (Q 튕튕 폭탄·중력장, E 번개 폭풍·고리, R 미사일 떼·거대 유도탄, F 극한의 공격·박치기, Space 연속·대도약)
+func _cast_xform(p: PlayerState, xf: int, spell: int, level: int, branch: int, dir: Vector2) -> void:
+	var power := Tuning.spell_power(level)
+	match xf:
+		Tuning.Aug.Q_BOUNCE:
+			var b := _spawn_projectile(p, Tuning.Spell.FIREBALL, level, dir, branch)
+			b.bomb = true
+			b.velocity = dir * Tuning.BOUNCE_SPEED
+			b.life = Tuning.BOUNCE_LIFE
+			b.max_life = Tuning.BOUNCE_LIFE
+			b.damage = Tuning.BOUNCE_DAMAGE * power
+			b.knockback = Tuning.BOUNCE_KNOCK * power
+		Tuning.Aug.Q_GRAVITY:
+			var g := _spawn_projectile(p, Tuning.Spell.FIREBALL, level, dir, branch)
+			g.grav = true
+			g.velocity = dir * Tuning.GRAVITY_SPEED
+			g.life = Tuning.GRAVITY_LIFE
+			g.damage = 0.0
+			g.knockback = 0.0
+		Tuning.Aug.E_STORM:
+			var at := p.position + (p.input.cast_aim - p.position).limit_length(Tuning.spell_stat(spell, "range", level, branch))
+			for i in Tuning.ESTORM_COUNT:
+				var off := Vector2.ZERO if i == 0 else Vector2.from_angle(TAU * i / (Tuning.ESTORM_COUNT - 1) + rng.randf()) * Tuning.ESTORM_SPREAD
+				meteors.append({"id": _next_event_id, "pos": at + off, "t": Tuning.ESTORM_WARN + i * 0.12, "b": true, "o": p.id})
+				_next_event_id += 1
+		Tuning.Aug.E_RING:
+			_nova(p, p.position, Tuning.ERING_RADIUS, Tuning.ERING_KNOCK * power, Tuning.ERING_DAMAGE * power, Tuning.Spell.LIGHTNING)
+		Tuning.Aug.R_SWARM:
+			for i in Tuning.SWARM_COUNT:
+				var a := lerpf(-Tuning.SWARM_SPREAD, Tuning.SWARM_SPREAD, float(i) / (Tuning.SWARM_COUNT - 1))
+				var m := _spawn_projectile(p, Tuning.Spell.HOMING, level, dir.rotated(a), branch)
+				m.turn_rate = Tuning.spell_stat(Tuning.Spell.HOMING, "turn_rate", level, branch) * 1.3
+				m.homing_target = _nearest_enemy(p.id, p.input.cast_aim)
+				m.radius *= 0.6
+				m.velocity *= 1.2
+				m.damage *= Tuning.SWARM_POWER
+				m.knockback *= Tuning.SWARM_POWER
+		Tuning.Aug.R_GIANT:
+			var big := _spawn_projectile(p, Tuning.Spell.HOMING, level, dir, branch)
+			big.turn_rate = Tuning.spell_stat(Tuning.Spell.HOMING, "turn_rate", level, branch) * 0.7
+			big.homing_target = _nearest_enemy(p.id, p.input.cast_aim)
+			big.radius *= Tuning.RGIANT_RADIUS
+			big.velocity *= Tuning.RGIANT_SPEED
+			big.life /= Tuning.RGIANT_SPEED
+			big.damage *= 1.5
+			big.knockback *= Tuning.RGIANT_POWER
+		Tuning.Aug.F_ULTIMATE:
+			_emit("ult", {"id": p.id, "pos": p.position, "dir": dir})
+			for o: PlayerState in players.values():
+				if o == p or not o.alive or _same_team(o, p):
+					continue
+				var d := o.position - p.position
+				if d.length() < Tuning.ULT_RANGE + o.radius() and absf(angle_difference(dir.angle(), d.angle())) < Tuning.ULT_ANGLE:
+					_hit(o, p.id, d.normalized(), Tuning.ULT_DAMAGE * power, Tuning.ULT_KNOCK * power, Tuning.Spell.REFLECT)
+		Tuning.Aug.F_CHARGE:
+			p.knock_velocity = dir * Tuning.CHARGE_SPEED
+			p.charge_time = Tuning.CHARGE_TIME
+			p.charge_dir = dir
+			p.charge_hit.clear()
+			_emit("charge", {"id": p.id, "pos": p.position, "dir": dir})
+		Tuning.Aug.B_MULTI:
+			_blink(p, level, dir, branch, Tuning.BMULTI_RANGE)
+		Tuning.Aug.B_JUMP:
+			_blink(p, level, dir, branch, Tuning.BJUMP_RANGE)
+			_nova(p, p.position, Tuning.BJUMP_RADIUS, Tuning.BJUMP_KNOCK, 4.0, Tuning.Spell.BLINK)
+
+
+## 팀전: 같은 팀인가 (개인전은 항상 false)
+func _same_team(a: PlayerState, b: PlayerState) -> bool:
+	return a != null and b != null and a.team >= 0 and a.team == b.team
+
+
+## 몸통 박치기 중: 부딪힌 적을 날린다
+func _update_charges(dt: float) -> void:
+	for p: PlayerState in players.values():
+		if p.charge_time <= 0.0 or not p.alive:
+			continue
+		p.charge_time -= dt
+		for o: PlayerState in players.values():
+			if o == p or not o.alive or p.charge_hit.has(o.id) or _same_team(o, p):
+				continue
+			if o.position.distance_to(p.position) < p.radius() + o.radius() + 5.0:
+				p.charge_hit[o.id] = true
+				_hit(o, p.id, p.charge_dir, Tuning.CHARGE_DAMAGE, Tuning.CHARGE_KNOCK, Tuning.Spell.REFLECT)
+				_emit("boing", {"id": p.id, "pos": o.position})
+
+
 # ─────────────────────────── 보급 · 운석 ───────────────────────────
 
 func _update_events(dt: float) -> void:
@@ -1380,10 +1606,10 @@ func _update_events(dt: float) -> void:
 
 
 ## 뇌우 맵: 노란 예고 원 → 번개 (작고 빠르다)
-func _bolt_impact(pos: Vector2) -> void:
+func _bolt_impact(pos: Vector2, owner_id: int = 0) -> void:
 	_emit("thunder", {"pos": pos})
 	for p: PlayerState in players.values():
-		if not p.alive:
+		if not p.alive or p.id == owner_id:
 			continue
 		var d := p.position - pos
 		if d.length() > Tuning.STORM_BOLT_RADIUS + p.radius():
@@ -1391,7 +1617,7 @@ func _bolt_impact(pos: Vector2) -> void:
 		if p.shield_time > 0.0:
 			_emit("reflect", {"id": p.id, "pos": p.position})
 			continue
-		_hit(p, 0, d.normalized() if d.length() > 0.5 else Vector2.from_angle(rng.randf() * TAU), Tuning.STORM_BOLT_DAMAGE, Tuning.STORM_BOLT_KNOCK, Tuning.Spell.LIGHTNING)
+		_hit(p, owner_id, d.normalized() if d.length() > 0.5 else Vector2.from_angle(rng.randf() * TAU), Tuning.STORM_BOLT_DAMAGE, Tuning.STORM_BOLT_KNOCK, Tuning.Spell.LIGHTNING)
 
 
 ## 새 맵 기믹: 통통 버섯(밟으면 띠용), 뇌우(번개 예고)
@@ -1427,7 +1653,7 @@ func _tick_meteors(dt: float) -> void:
 		m["t"] -= dt
 		if m["t"] <= 0.0:
 			if m.get("b", false):
-				_bolt_impact(m["pos"])
+				_bolt_impact(m["pos"], int(m.get("o", 0)))
 			else:
 				_meteor_impact(m["pos"], int(m.get("o", 0)))
 			m["dead"] = true
@@ -1586,8 +1812,83 @@ func _update_redlight(dt: float) -> void:
 
 
 func _drop_supply() -> void:
-	var a := rng.randf() * TAU
-	_drop_supply_at(Tuning.ARENA_CENTER + Vector2.from_angle(a) * rng.randf_range(0.0, 0.7) * arena_radius)
+	_drop_supply_at(_random_floor_point(0.7))
+
+
+## 발판 위 아무 점 (중심에서 반지름의 frac 안). 결투장은 아무 경기장 하나 안
+func _random_floor_point(frac: float) -> Vector2:
+	var center := Tuning.ARENA_CENTER
+	var r := arena_radius
+	if arena_kind == Tuning.Arena.DUEL and not terrain.get("pools", []).is_empty():
+		var ring: Vector3 = terrain["pools"][rng.randi() % terrain["pools"].size()]
+		center = Vector2(ring.x, ring.y)
+		r = ring.z * arena_radius / Tuning.ARENA_RADIUS
+	return center + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, frac) * r
+
+
+## 결투장 시작: 팀마다 한 명은 가운데 경기장(레드 왼쪽·블루 오른쪽), 나머지는 자기 팀 감옥 칸으로 (list는 이미 섞여 있다)
+func _jail_players(list: Array[PlayerState]) -> void:
+	if not team_mode:
+		return
+	var sides := [[], []]
+	for q in list:
+		if q.team >= 0:
+			sides[q.team].append(q)
+	for t in 2:
+		var waiting: Array = sides[t].slice(1)
+		jail_walls[t] = Tuning.JAIL_WALLS if not waiting.is_empty() else 0
+		if not sides[t].is_empty():
+			_enter_ring(sides[t][0])
+		for i in waiting.size():
+			var q: PlayerState = waiting[i]
+			var cell := Tuning.jail_cell(t, i, waiting.size())
+			jail_cells.append(Vector3(cell.x, cell.y, t))
+			q.position = cell
+			q.jailed = true
+			q.jail_pos = cell
+			q.warp += 1
+	roster_dirty = true
+
+
+## 결투장 경기장으로 들어간다 (내 팀 쪽에서)
+func _enter_ring(q: PlayerState) -> void:
+	var side := -1.0 if q.team == 0 else 1.0
+	var r := Tuning.DUEL_RING_RADIUS * arena_radius / Tuning.ARENA_RADIUS
+	q.jailed = false
+	q.position = Tuning.ARENA_CENTER + Vector2(side * r * Tuning.DUEL_SPAWN, 0)
+	q.knock_velocity = Vector2.ZERO
+	q.walk_velocity = Vector2.ZERO
+	q.in_lava = false
+	q.facing = 0.0 if side < 0 else PI
+	q.warp += 1
+	q.cancel_move_order()
+
+
+## 경기장에서 진 팀의 감옥에서 다음 사람이 나온다
+func _release_next(team: int) -> void:
+	for q: PlayerState in _players_by_slot():
+		if q.alive and q.jailed and q.team == team:
+			_enter_ring(q)
+			q.shield_time = maxf(q.shield_time, 1.0)   # 나오자마자 맞지 않게 잠깐 보호막
+			_emit("jail_out", {"id": q.id, "pos": q.position})
+			return
+
+
+## 감옥 벽: 투사체가 상대 팀 감옥 벽에 닿으면 한 겹 깨지고 투사체는 사라진다. 깨졌으면 true
+func _hit_jail_wall(proj: Projectile, prev: Vector2) -> bool:
+	var owner: PlayerState = players.get(proj.owner)
+	for t in 2:
+		if jail_walls[t] <= 0 or (owner != null and owner.team == t):
+			continue
+		var x := Tuning.jail_wall_x(t, jail_walls[t] - 1)
+		var side := -1.0 if t == 0 else 1.0   # 감옥 쪽 방향
+		var crossed := (proj.position.x - x) * side >= -proj.radius and (prev.x - x) * side < -proj.radius + 0.01
+		var count := jail_cells.filter(func(c: Vector3) -> bool: return int(c.z) == t).size()
+		if crossed and absf(proj.position.y - Tuning.ARENA_CENTER.y) <= Tuning.jail_wall_half(count):
+			jail_walls[t] -= 1
+			_emit("wall_break", {"team": t, "left": jail_walls[t], "pos": Vector2(x, proj.position.y)})
+			return true
+	return false
 
 
 func _drop_supply_at(pos: Vector2) -> void:
@@ -1751,12 +2052,12 @@ func _bomb_explode(holder: PlayerState) -> void:
 ## 운석은 절반은 살아 있는 플레이어 근처, 절반은 아레나 아무 데나 (피할 시간은 METEOR_WARN)
 func _spawn_meteor() -> void:
 	var pos: Vector2
-	var alive: Array = players.values().filter(func(p: PlayerState) -> bool: return p.alive)
+	var alive: Array = players.values().filter(func(p: PlayerState) -> bool: return p.alive and not p.jailed)
 	if not alive.is_empty() and rng.randf() < 0.5:
 		var target: PlayerState = alive[rng.randi() % alive.size()]
 		pos = target.position + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, 24.0)
 	else:
-		pos = Tuning.ARENA_CENTER + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, 0.9) * arena_radius
+		pos = _random_floor_point(0.9)
 	meteors.append({"id": _next_event_id, "pos": pos, "t": Tuning.METEOR_WARN})
 	_next_event_id += 1
 
@@ -1799,9 +2100,11 @@ func _reflect(proj: Projectile, by: PlayerState) -> void:
 ## 피격: 넉백 + (전투 중이면) 데미지 + 처치 크레딧 기록.
 ## 치명타는 맞는 순간 굴린다 (반사된 투사체도 여기서 굴린다). 대기실에서도 터진다 (넉백만, 연습용)
 func _hit(victim: PlayerState, attacker_id: int, dir: Vector2, damage: float, knockback: float, spell: int) -> void:
-	if victim.buff == Tuning.Buff.GHOST or victim.phase_time > 0.0:   # 유령·유령 걸음: 아무것도 안 닿는다
+	if victim.buff == Tuning.Buff.GHOST or victim.phase_time > 0.0 or victim.jailed:   # 감옥은 투사체 직격으로만 (위에서 따로)   # 유령·유령 걸음: 아무것도 안 닿는다
 		return
 	var attacker: PlayerState = players.get(attacker_id)
+	if attacker and attacker != victim and _same_team(attacker, victim):   # 팀전: 같은 팀은 안 맞는다
+		return
 	if victim.buff == Tuning.Buff.SLEEP:   # 자다가 맞으면 놀라서 깬다 (더 멀리 날아감)
 		knockback *= Tuning.SLEEP_WAKE_KNOCK
 		victim.buff = Tuning.Buff.NONE
@@ -1874,13 +2177,16 @@ func snapshot() -> Dictionary:
 			"pos": p.position, "f": p.facing, "fl": p.flags(), "w": p.warp,
 			"hp": p.hp, "cd": p.cooldown_list(), "ct": p.cast_time,
 			"is": p.input.seq, "kv": p.knock_velocity,   # 클라이언트 예측 보정용
+			"jl": p.jailed, "jp": p.jail_pos,   # 결투장 감옥 (예측도 칸 안에서만)
 			"wv": p.walk_velocity, "sk": p.stuck_time, "sd": p.stick_cooldown, "sl": p.in_slime,   # 빙판·끈적이 예측용
 			"bf": p.buff, "bt": p.buff_time,
 			"ms": p.aug_speed(), "wd": p.wind, "mh": p.max_hp, "fz": p.frozen_time, "pw": p.phase_time,   # 증강 속도·바람 (예측용)
 		}
 	var js := {}
 	for proj in projectiles:
-		js[proj.id] = {"pos": proj.position, "k": proj.kind, "o": proj.owner, "a": proj.velocity.angle(), "r": proj.radius}
+		var h := absf(sin((1.0 - proj.life / maxf(proj.max_life, 0.01)) * PI * 3.0)) * 1.2 if proj.bomb else 0.0   # 튕튕 폭탄 높이
+		js[proj.id] = {"pos": proj.position, "k": proj.kind, "o": proj.owner, "a": proj.velocity.angle(), "r": proj.radius,
+			"h": h, "v": "bomb" if proj.bomb else ("grav" if proj.grav else "")}
 	var pk := {}
 	for p in pickups:
 		pk[p["id"]] = {"pos": p["pos"], "k": p["kind"], "f": p["fall"]}
@@ -1898,7 +2204,7 @@ func snapshot() -> Dictionary:
 		bn[b["id"]] = {"pos": b["pos"]}
 	var vx := {}
 	for v in vortices:
-		vx[v["id"]] = {"pos": v["pos"]}
+		vx[v["id"]] = {"pos": v["pos"], "r": v.get("range", Tuning.BLACKHOLE_RANGE)}
 	var mn := {}
 	for m in mines:
 		mn[m["id"]] = {"pos": m["pos"], "a": float(m["arm"]) <= 0.0}
@@ -1914,7 +2220,8 @@ func snapshot() -> Dictionary:
 		"rw": round_winner, "mw": match_winner, "p": ps, "j": js,
 		"ak": arena_kind, "pl": terrain["pools"], "pk": pk, "mt": mt, "cl": cl,
 		"fg": fg, "wn": [wind_state, wind_dir, wind_time], "rl": [rl_state, rl_time, rl_total],
-		"tn": tn, "bn": bn, "pe": pe, "vx": vx, "mn": mn,
+		"tn": tn, "bn": bn, "pe": pe, "vx": vx, "mn": mn, "tmode": team_mode, "ts": team_scores,
+		"jw": jail_walls, "jc": jail_cells,
 	}
 
 
@@ -1926,7 +2233,7 @@ func roster() -> Dictionary:
 		r[id] = {
 			"slot": p.slot, "name": p.name, "pf": p.platform,
 			"sc": p.score, "g": p.gold, "sp": p.spells.duplicate(), "lk": p.look, "br": p.branches.duplicate(),
-			"au": p.augments.keys(), "jb": p.job, "of": p.offer.duplicate(true), "rr": p.free_rerolls,
+			"au": p.augments.keys(), "jb": p.job, "tm": p.team, "of": p.offer.duplicate(true), "rr": p.free_rerolls,
 		}
 	return r
 
@@ -1963,6 +2270,9 @@ func _players_by_slot() -> Array[PlayerState]:
 	return list
 
 
-func _spawn_point(index: int, count: int) -> Vector2:
-	var angle := TAU * index / maxi(count, 1) - PI / 2.0
+var _spawn_turn := 0.0   ## 이번 라운드 시작 위치 원을 돌린 각도 (매 판 무작위)
+
+
+func _spawn_point(index: int, count: int, turn: float = 0.0) -> Vector2:
+	var angle := TAU * index / maxi(count, 1) - PI / 2.0 + turn
 	return Tuning.ARENA_CENTER + Vector2.from_angle(angle) * Tuning.ARENA_RADIUS * Tuning.SPAWN_RADIUS_RATIO

@@ -38,7 +38,8 @@ var _dodge_rolls := {}         ## {투사체 id: 피할지 여부} (한 번만 �
 var _rl_cycle := -1            ## 무궁화: 지금 술래 주기에서 멈출지 굴렸나
 var _rl_freeze := true
 var _fight_time := 0.0         ## 이번 전투가 시작되고 지난 시간 (시작하자마자 공격하지 않게)
-const OPENING_GRACE := 1.8     ## 라운드 시작 후 이만큼은 공격하지 않는다 (사람이 화면을 보고 손을 올릴 시간)
+const OPENING_GRACE := 1.8
+const JAIL_SHOT_CHANCE := 0.3  ## 결투장: 공격할 때 상대 감옥을 노릴 확률     ## 라운드 시작 후 이만큼은 공격하지 않는다 (사람이 화면을 보고 손을 올릴 시간)
 
 
 func _init(seed_value: int = 0, start_level: int = Level.NORMAL) -> void:
@@ -59,7 +60,11 @@ func set_level(new_level: int) -> void:
 	defend_chance = cfg["defend"]
 
 
+var _roster := {}
+
+
 func think(frame: Dictionary, my_id: int, roster: Dictionary, input: PlayerInput, dt: float) -> void:
+	_roster = roster
 	input.move_dir = Vector2.ZERO
 	var players: Dictionary = frame.get("p", {})
 	var me: Dictionary = players.get(my_id, {})
@@ -67,6 +72,9 @@ func think(frame: Dictionary, my_id: int, roster: Dictionary, input: PlayerInput
 		return
 	_track_velocities(frame)
 	var pos: Vector2 = me["pos"]
+	if me.get("jl", false):   # 결투장 감옥: 날아오는 투사체만 피한다 (스킬은 못 쓴다)
+		input.move_dir = _jail_dodge(frame, pos, me.get("jp", pos))
+		return
 	var enemy_id := _nearest_enemy(players, my_id, pos)
 	input.move_dir = _choose_move(frame, my_id, pos, enemy_id, dt)
 	input.move_dir = _map_rules(frame, my_id, me, pos, enemy_id, input.move_dir)
@@ -84,6 +92,10 @@ func think(frame: Dictionary, my_id: int, roster: Dictionary, input: PlayerInput
 	_attack_timer -= dt
 	if _attack_timer <= 0.0 and enemy_id != 0:
 		_attack_timer = _rng.randf_range(reaction.x, reaction.y)
+		var prisoner := _jail_target(frame, my_id)
+		if prisoner != 0 and _ready(Tuning.Spell.FIREBALL, owned, cds) and _rng.randf() < JAIL_SHOT_CHANCE:   # 결투장: 가끔 상대 감옥을 쏜다
+			_cast(input, Tuning.Spell.FIREBALL, _aim(pos, players[prisoner]["pos"], prisoner, float(Tuning.SPELLS[Tuning.Spell.FIREBALL]["speed"])))
+			return
 		_attack(players[enemy_id], enemy_id, pos, owned, cds, input)
 
 
@@ -104,15 +116,16 @@ func _choose_move(frame: Dictionary, my_id: int, pos: Vector2, enemy_id: int, dt
 
 	# 가장자리에 가까울수록 강하게 중심 쪽으로 (낭떠러지는 떨어지면 끝이라 더 일찍·세게)
 	var arena_r: float = frame.get("ar", Tuning.ARENA_RADIUS)
-	var to_center := Tuning.ARENA_CENTER - pos
-	var edge := to_center.length() / maxf(arena_r, 1.0)
+	var home := _home(frame, pos)   # 결투장이면 가장 가까운 작은 경기장이 내 발판
+	var to_center := Vector2(home.x, home.y) - pos
+	var edge := to_center.length() / maxf(absf(home.z), 1.0)
 	var abyss := int(frame.get("ak", 0)) == Tuning.Arena.ABYSS
 	var edge_start := 0.4 if abyss else 0.5
 	if edge > edge_start:
 		move += to_center.normalized() * (edge - edge_start) * (6.0 if abyss else 4.0)
 
-	# 끈적이 웅덩이는 피해 다닌다
-	for pool: Vector3 in frame.get("pl", []):
+	# 끈적이 웅덩이는 피해 다닌다 (결투장의 pl은 경기장이라 피하지 않는다)
+	for pool: Vector3 in ([] if int(frame.get("ak", 0)) == Tuning.Arena.DUEL else frame.get("pl", [])):
 		var away := pos - Vector2(pool.x, pool.y)
 		var gap := away.length() - pool.z
 		if gap < 14.0 and away.length() > 0.1:
@@ -182,6 +195,12 @@ func _choose_move(frame: Dictionary, my_id: int, pos: Vector2, enemy_id: int, dt
 	return move.limit_length(1.0)
 
 
+## 내가 서 있어야 할 발판: Vector3(중심 x, y, 반지름). 결투장이면 가장 가까운 경기장 (밖이면 z < 0)
+func _home(frame: Dictionary, pos: Vector2) -> Vector3:
+	var terrain := Terrain.make(int(frame.get("ak", 0)), frame.get("pl", []))
+	return Terrain.nearest_ring(terrain, pos, float(frame.get("ar", Tuning.ARENA_RADIUS)))
+
+
 ## 신비 상자·맵 기믹에 맞춘 움직임: 폭탄 돌리기, 빙판 바람 버티기, 무궁화 멈추기
 func _map_rules(frame: Dictionary, my_id: int, me: Dictionary, pos: Vector2, enemy_id: int, move: Vector2) -> Vector2:
 	var players: Dictionary = frame.get("p", {})
@@ -211,7 +230,8 @@ func _map_rules(frame: Dictionary, my_id: int, me: Dictionary, pos: Vector2, ene
 				_rl_cycle = 1
 				_rl_freeze = _rng.randf() < clampf(0.5 + dodge_chance * 0.5, 0.0, 0.97)
 			# 용암 위면 살려고 움직인다 (총보다 용암이 더 아프다)
-			var outside := pos.distance_to(Tuning.ARENA_CENTER) > float(frame.get("ar", Tuning.ARENA_RADIUS)) - 6.0
+			var home := _home(frame, pos)
+			var outside := home.z < 0.0 or pos.distance_to(Vector2(home.x, home.y)) > home.z - 6.0
 			if _rl_freeze and not outside:
 				move = Vector2.ZERO
 	return move
@@ -221,12 +241,12 @@ func _map_rules(frame: Dictionary, my_id: int, me: Dictionary, pos: Vector2, ene
 
 ## 위험하면 방어 스킬을 쓴다. 썼으면 true
 func _survive(frame: Dictionary, my_id: int, pos: Vector2, owned: Dictionary, cds: Array, input: PlayerInput) -> bool:
-	var arena_r: float = frame.get("ar", Tuning.ARENA_RADIUS)
-	var outside := pos.distance_to(Tuning.ARENA_CENTER) > arena_r - 4.0
+	var home := _home(frame, pos)
+	var outside := home.z < 0.0 or pos.distance_to(Vector2(home.x, home.y)) > home.z - 4.0
 	# 용암 탈출: 보통·어려움은 바로, 쉬움은 늦게 알아챈다 (초당 defend×4번 꼴로 알아챔)
 	var notices := defend_chance >= 0.5 or _rng.randf() < defend_chance * 4.0 / Engine.physics_ticks_per_second
 	if outside and notices and _ready(Tuning.Spell.BLINK, owned, cds):
-		_cast(input, Tuning.Spell.BLINK, Tuning.ARENA_CENTER)
+		_cast(input, Tuning.Spell.BLINK, Vector2(home.x, home.y))
 		return true
 	if _ready(Tuning.Spell.REFLECT, owned, cds):
 		for proj: Dictionary in frame.get("j", {}).values():
@@ -300,14 +320,50 @@ func _track_velocities(frame: Dictionary) -> void:
 func _nearest_enemy(players: Dictionary, my_id: int, pos: Vector2) -> int:
 	var best_id := 0
 	var best := INF
+	var my_team := int(_roster.get(my_id, {}).get("tm", -1))
 	for id: int in players:
-		if id == my_id or not _alive(players[id]):
+		if id == my_id or not _alive(players[id]) or players[id].get("jl", false):   # 감옥 안은 따로 (_jail_target)
+			continue
+		if my_team >= 0 and int(_roster.get(id, {}).get("tm", -1)) == my_team:   # 팀전: 같은 팀은 안 노린다
 			continue
 		var d := pos.distance_to(players[id]["pos"])
 		if d < best:
 			best = d
 			best_id = id
 	return best_id
+
+
+## 결투장: 노릴 만한 상대 팀 감옥 사람 (없으면 0)
+func _jail_target(frame: Dictionary, my_id: int) -> int:
+	if int(frame.get("ak", 0)) != Tuning.Arena.DUEL:
+		return 0
+	var my_team := int(_roster.get(my_id, {}).get("tm", -1))
+	var ids := []
+	for id: int in frame.get("p", {}):
+		var e: Dictionary = frame["p"][id]
+		if _alive(e) and e.get("jl", false) and int(_roster.get(id, {}).get("tm", -1)) != my_team:
+			ids.append(id)
+	return ids[_rng.randi() % ids.size()] if not ids.is_empty() else 0
+
+
+## 감옥 안: 날아오는 투사체의 옆으로 비켜서고, 없으면 칸 가운데로
+func _jail_dodge(frame: Dictionary, pos: Vector2, cell: Vector2) -> Vector2:
+	var move := (cell - pos) * 0.05
+	for proj_id: int in frame.get("j", {}):
+		var proj: Dictionary = frame["j"][proj_id]
+		var ppos: Vector2 = proj["pos"]
+		var pdir := Vector2.from_angle(proj["a"])
+		var to_me := pos - ppos
+		if to_me.length() > 140.0 or to_me.dot(pdir) <= 0.0:
+			continue
+		if not _dodge_rolls.has(proj_id):
+			_dodge_rolls[proj_id] = _rng.randf() < dodge_chance
+		if _dodge_rolls[proj_id]:
+			var side := pdir.orthogonal()
+			if side.dot(to_me) < 0.0:
+				side = -side
+			move = side
+	return move.limit_length(1.0)
 
 
 static func _alive(p: Dictionary) -> bool:

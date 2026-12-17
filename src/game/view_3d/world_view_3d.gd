@@ -54,6 +54,7 @@ var _last_bomb_second := {}
 var _punch := 0.0             ## 처치 순간 화면이 살짝 확대됐다 돌아온다
 var _arena_kind := -1
 var _arena_pools_key := ""
+var _arena_jail_empty := true
 var _env: Environment
 var _bubble_timer := 0.0
 var _frame := {}
@@ -268,6 +269,16 @@ func play_event(ev: Dictionary) -> void:
 					"color": Look.CRIT_COLOR if crit else c.lightened(0.4), "text": str(roundi(ev.get("dmg", 0.0))) if fight else ""})
 			if ev["id"] == _me or ev.get("by", 0) == _me:
 				shake(4.0 if crit else 2.0)
+		"wall_break":   # 결투장 감옥 벽 한 겹이 깨짐
+			_fx.impact(to3d(ev["pos"], 0.4), Color("#c9b99a"), Vector3.ZERO, 1.8)
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.0, "color": Color("#ffe14d"),
+				"text": "벽 %d겹 남음" % int(ev["left"]) if int(ev["left"]) > 0 else "감옥 열림!"})
+			shake(2.0)
+		"jail_hit":
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.2, "color": Color("#ff5a5a"), "text": "감옥 저격!"})
+			shake(3.0)
+		"jail_out":
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.2, "color": Color("#ffe14d"), "text": "출전!"})
 		"clash":
 			_fx.impact(to3d(ev["pos"], 0.55), Color("#ffb347"), Vector3.ZERO, 1.3)
 			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.4, "color": Color("#ffb347"), "size": 26.0})
@@ -391,6 +402,24 @@ func play_event(ev: Dictionary) -> void:
 				var qa := TAU * i / 12.0
 				_fx.burst(to3d(Tuning.ARENA_CENTER + Vector2.from_angle(qa) * 90.0, 0.1), Color("#8a7a68"), 8, 3.0, 0.7, Vector3.UP, 50.0, -8.0, 1.2)
 			_overlay.add_effect({"kind": "text", "pos": Tuning.ARENA_CENTER, "life": 1.4, "color": Color("#ffb347"), "text": "지진!!"})
+		"ult":   # [F] 극한의 공격: 앞쪽 부채꼴로 거대한 폭발
+			var ud: Vector2 = ev["dir"]
+			_overlay.add_effect({"kind": "cone", "pos": ev["pos"], "dir": ud, "life": 0.35, "color": Color("#ff5a3c"), "size": Tuning.ULT_RANGE})
+			for i in 5:
+				var up: Vector2 = (ev["pos"] as Vector2) + ud.rotated((i - 2) * 0.28) * Tuning.ULT_RANGE * 0.7
+				_fx.burst(to3d(up, 0.5), Color("#ff7a3c"), 14, 4.0, 0.45, Vector3(ud.x, 0.3, ud.y), 40.0, -3.0, 1.3)
+			_fx.flash(to3d(ev["pos"], 0.6), Color("#ffb347"), 2.4, 0.14)
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.0, "color": Color("#ff5a3c"), "text": "극한의 공격!"})
+			shake(5.0)
+		"charge":
+			var cdv: Vector2 = ev["dir"]
+			_fx.burst(to3d(ev["pos"], 0.2), Color("#c9b79a"), 20, 3.0, 0.5, Vector3(-cdv.x, 0.3, -cdv.y), 40.0, -4.0, 1.2)
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 0.7, "color": Color("#ffb347"), "text": "돌진!"})
+		"bomb_land":
+			_overlay.add_sheet("bomb_pow", ev["pos"], 0.4)
+			_fx.flash(to3d(ev["pos"], 0.5), Color("#ffb347"), 2.6, 0.16)
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.5, "color": Color("#ff8a2a"), "size": Tuning.BOUNCE_RADIUS})
+			shake(4.0)
 		"bonus_box":
 			_overlay.add_effect({"kind": "text", "pos": (ev["pos"] as Vector2) + Vector2(0, -14), "life": 1.2, "color": Color("#ffd84d"), "text": "덤!"})
 		# ── M16 신비 상자 2탄·웃긴 증강 ──
@@ -536,6 +565,7 @@ func _sync_players(players: Dictionary, roster: Dictionary, delta: float) -> voi
 		model.position = to3d(entry["pos"])
 		_snap_to_pixel(model)
 		model.is_local = id == _me
+		model.set_highlight(id == _me and show_tags)   # 내 캐릭터: 노란 굵은 외곽선
 		model.allow_dash = int(_frame.get("ph", Tuning.Phase.WARMUP)) in [Tuning.Phase.WARMUP, Tuning.Phase.FIGHT]
 		model.update_state(entry, delta)
 		if not alive:
@@ -576,13 +606,20 @@ func _sync_projectiles(projectiles: Dictionary) -> void:
 		var j: Dictionary = projectiles[id]
 		var node: Node3D = _projectile_nodes.get(id)
 		if node == null:
-			node = _make_projectile(int(j["k"]))
+			match str(j.get("v", "")):
+				"bomb":
+					node = _make_bomb_projectile()
+				"grav":
+					node = _make_gravity_orb()
+				_:
+					node = _make_projectile(int(j["k"]))
 			_projectiles_root.add_child(node)
 			_projectile_nodes[id] = node
-		node.position = to3d(j["pos"], 0.55)
-		if not node.has_meta("r0"):
-			node.set_meta("r0", float(j.get("r", 4.0)))
-		node.scale = Vector3.ONE * clampf(float(j.get("r", 4.0)) / maxf(float(node.get_meta("r0")), 0.1), 1.0, 3.0)   # 눈덩이 화염구는 커진다
+		node.position = to3d(j["pos"], 0.55 + float(j.get("h", 0.0)))   # 튕튕 폭탄은 통통 튀며 날아간다
+		if not node.has_meta("r0"):   # 크기 기준 = 그 스킬의 원래 반지름 (눈덩이는 커지고, 미사일 떼는 작고, 거대 유도탄은 크다)
+			var k := int(j["k"])
+			node.set_meta("r0", float(Tuning.SPELLS[k].get("radius", 4.0)) if Tuning.SPELLS.has(k) else float(j.get("r", 4.0)))
+		node.scale = Vector3.ONE * clampf(float(j.get("r", 4.0)) / maxf(float(node.get_meta("r0")), 0.1), 0.5, 3.0)
 	for id: int in _projectile_nodes.keys():
 		if not projectiles.has(id):
 			_projectile_nodes[id].queue_free()
@@ -612,6 +649,20 @@ func _sync_arena(frame: Dictionary, delta: float) -> void:
 		_arena.set_kind(kind, pools_m)
 		_env.background_color = {Tuning.Arena.ABYSS: Color("#06030c"), Tuning.Arena.ICE: Color("#061426"), Tuning.Arena.SLIME: Color("#071a06"),
 			Tuning.Arena.STORM: Color("#070a14")}.get(kind, Color("#2a0806"))
+	if kind == Tuning.Arena.DUEL or not _arena_jail_empty:   # 결투장 감옥·벽
+		var cells: Array = frame.get("jc", [])
+		_arena_jail_empty = cells.is_empty()
+		var cells_m := []
+		for c: Vector3 in cells:
+			var p3 := to3d(Vector2(c.x, c.y))
+			cells_m.append(Vector3(p3.x, p3.z, c.z))
+		var xs := [[], []]
+		var half := [0.0, 0.0]
+		for t in 2:
+			for layer in Tuning.JAIL_WALLS:
+				xs[t].append((Tuning.jail_wall_x(t, layer) - Tuning.ARENA_CENTER.x) * UNIT)
+			half[t] = Tuning.jail_wall_half(cells.filter(func(c: Vector3) -> bool: return int(c.z) == t).size()) * UNIT
+		_arena.set_jails(cells_m, frame.get("jw", [0, 0]), xs, half)
 	if kind == Tuning.Arena.STORM:   # 뇌우: 빗줄기
 		_bubble_timer -= delta
 		if _bubble_timer <= 0.0:
@@ -906,6 +957,33 @@ func _build_tagger() -> void:
 	_tagger_light.position = Vector3(0, 3.4, 1.5)
 	turn.add_child(_tagger_light)
 	_tagger_yaw = WATCH_YAW + PI
+
+
+## [Q] 튕튕 폭탄: 까만 폭탄 + 깜빡이는 심지
+func _make_bomb_projectile() -> Node3D:
+	var root := Node3D.new()
+	MeshKit.add(root, MeshKit.sphere(0.26, 10), Vector3.ZERO, MeshKit.toon_material(Color("#26222e")))
+	var spark := MeshKit.add(root, MeshKit.sphere(0.07, 6), Vector3(0, 0.3, 0), MeshKit.glow_material(Color("#ffd84d")))
+	spark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	spark.add_child(Fx3D.trail(Color("#ff9a3c")))
+	var l := OmniLight3D.new()
+	l.light_color = Color("#ff7a1a")
+	l.omni_range = 1.6
+	root.add_child(l)
+	return root
+
+
+## [Q] 중력장 구슬: 보라 빛 + 까만 속
+func _make_gravity_orb() -> Node3D:
+	var root := Node3D.new()
+	var halo := MeshKit.add(root, MeshKit.sphere(0.3, 10), Vector3.ZERO, MeshKit.glow_material(Color("#9b6bff"), 0.7))
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	MeshKit.add(root, MeshKit.sphere(0.16, 8), Vector3.ZERO, MeshKit.toon_material(Color("#120a20"), false))
+	root.add_child(Fx3D.trail(Color("#9b6bff")))
+	var tw := root.create_tween().set_loops()
+	tw.tween_property(halo, "scale", Vector3.ONE * 1.3, 0.15)
+	tw.tween_property(halo, "scale", Vector3.ONE * 0.9, 0.15)
+	return root
 
 
 func _make_projectile(kind: int) -> Node3D:

@@ -27,3 +27,5 @@ var child := false             ## 쪼개진 작은 화염구 (다시 안 쪼개�
 var boomerang := false         ## 부메랑 화염구
 var returned := false
 var ice := false               ## 얼음 화염구
+var bomb := false              ## [Q] 튕튕 폭탄: 사람을 통과하며 튕기다가 끝에서 크게 펑
+var grav := false              ## [Q] 중력장 구슬: 끝나거나 맞으면 중력장

@@ -4,7 +4,7 @@ class_name Tuning
 enum Spell { FIREBALL, LIGHTNING, HOMING, REFLECT, BLINK }
 enum Phase { WARMUP, COUNTDOWN, FIGHT, ROUND_END, SHOP, MATCH_END }
 ## 라운드마다 바뀌는 맵 (1라운드는 기본, 그다음부터 연달아 같은 맵이 안 나오게 무작위)
-enum Arena { NORMAL, ICE, ABYSS, SLIME, REDLIGHT, BOUNCY, CAROUSEL, STORM, DONUT, PILLARS }
+enum Arena { NORMAL, ICE, ABYSS, SLIME, REDLIGHT, BOUNCY, CAROUSEL, STORM, DONUT, PILLARS, DUEL }
 ## 보급 상자 내용 (상자는 전부 "?" 신비 상자라 열어 보기 전엔 모른다)
 ##   좋음: 초인·신속·보호막·그림자 분신 / 나쁨·웃김: 비대·꼬마·거꾸로·바나나·폭탄(돌리기)·꽝
 enum Buff { NONE, GIANT, HASTE, SHIELD, CLONES, BLOAT, TINY, REVERSE, BANANA, BOMB, DUD,
@@ -12,11 +12,52 @@ enum Buff { NONE, GIANT, HASTE, SHIELD, CLONES, BLOAT, TINY, REVERSE, BANANA, BO
 
 # ── 맵 변형 ──────────────────────────────────────────
 const ARENA_NAMES := ["용암 발판", "빙판", "낭떠러지", "독 늪", "무궁화 꽃이 피었습니다",
-	"통통 버섯밭", "회전목마", "뇌우", "도넛", "돌기둥 숲"]
+	"통통 버섯밭", "회전목마", "뇌우", "도넛", "돌기둥 숲", "1:1 결투장"]
 const ARENA_INTRO := ["", "빙판! 미끄럽고 가끔 강한 바람이 불어요", "낭떠러지! 떨어지면 바로 탈락",
 	"독 늪! 웅덩이는 끈적하고, 양옆 독개구리가 독을 뱉어요", "술래가 돌아보면 멈춰요! 걸으면 총에 맞아요 (스킬은 OK)",
 	"버섯을 밟으면 띠용! 걷던 쪽으로 날아가요", "발판이 빙글빙글 돌아요! 옆으로 흘러가요",
-	"번개가 떨어져요! 노란 원을 피하세요", "가운데에 용암 구멍! 고리 위에서만 버텨요", "돌기둥 뒤에 숨으면 투사체를 막아 줘요"]
+	"번개가 떨어져요! 노란 원을 피하세요", "가운데에 용암 구멍! 고리 위에서만 버텨요", "돌기둥 뒤에 숨으면 투사체를 막아 줘요",
+	"팀전 결투! 한 명씩 1:1, 나머지는 감옥에서 대기. 감옥 벽 4겹을 깨면 저격 가능!"]
+## 1:1 결투장 (팀전 전용): 가운데 원형 경기장에서 한 명씩 1:1, 나머지 팀원은 자기 팀 감옥(레드 왼쪽·블루 오른쪽)에서 대기.
+## 감옥 앞엔 4중 벽. 투사체 한 발에 벽 한 겹이 깨지고, 벽이 다 깨지면 감옥 안 사람을 맞힐 수 있다 (맞으면 바로 탈락).
+## 감옥 안에서는 조금만 움직여 피할 수 있다. 경기장에서 지면 감옥의 다음 팀원이 나온다
+const DUEL_MIN_PLAYERS := 4       ## 팀마다 2명 이상일 때만 나온다
+const DUEL_CHANCE := 0.4          ## 팀전 2라운드부터 이 확률로 결투장
+const DUEL_RING_RADIUS := 95.0    ## 가운데 경기장 반지름 (아레나가 줄면 같은 비율로 준다)
+const DUEL_SPAWN := 0.55          ## 경기장 반지름의 이 비율만큼 양쪽에서 시작
+const JAIL_X := 220.0             ## 감옥이 가운데에서 떨어진 가로 거리 (레드 왼쪽, 블루 오른쪽)
+const JAIL_GAP := 58.0            ## 감옥 칸 사이 세로 간격
+const JAIL_CELL := 17.0           ## 감옥 칸 반지름 (그림)
+const JAIL_ROOM := 11.0           ## 감옥 안에서 움직일 수 있는 거리 (중심에서)
+const JAIL_SPEED := 0.55          ## 감옥 안 걷는 속도 배율 ("아주 살짝씩")
+const JAIL_WALLS := 4             ## 벽 겹 수
+const JAIL_WALL_FIRST := 30.0     ## 감옥 중심에서 첫 벽까지 (경기장 쪽으로)
+const JAIL_WALL_STEP := 8.0       ## 벽 사이 간격
+const JAIL_BARRIER := 8.0         ## 바깥 벽보다 이만큼 경기장 쪽에서 싸우는 사람을 막는다 (감옥으로 못 걸어간다)
+
+
+## 결투장 경기장들: [Vector3(x, y, 반지름)] (가운데 하나)
+static func duel_rings(_count: int = 1) -> Array:
+	return [Vector3(ARENA_CENTER.x, ARENA_CENTER.y, DUEL_RING_RADIUS)]
+
+
+## 감옥 칸 위치: team 0 = 왼쪽, 1 = 오른쪽. count칸을 세로로
+static func jail_cell(team: int, index: int, count: int) -> Vector2:
+	var side := -1.0 if team == 0 else 1.0
+	return ARENA_CENTER + Vector2(side * JAIL_X, (index - (count - 1) / 2.0) * JAIL_GAP)
+
+
+## 벽 한 겹의 가로 위치 (layer 0 = 감옥 쪽, JAIL_WALLS-1 = 경기장 쪽)
+static func jail_wall_x(team: int, layer: int) -> float:
+	var side := -1.0 if team == 0 else 1.0
+	return ARENA_CENTER.x + side * (JAIL_X - JAIL_WALL_FIRST - JAIL_WALL_STEP * layer)
+
+
+## 벽 세로 반 길이 (감옥 칸 수에 맞춘다)
+static func jail_wall_half(count: int) -> float:
+	return maxf(1, count) * JAIL_GAP * 0.5 + 14.0
+
+
 const ICE_ACCEL := 240.0          ## 빙판: 걷는 속도가 이 가속도(단위/초²)로만 바뀐다 → 출발·멈춤·방향 전환이 미끄러짐
 const ICE_KNOCK_DAMPING := 1.0    ## 빙판: 넉백이 덜 줄어든다 (보통 2.2) → 같은 공격에 두 배 넘게 밀림
 const SLIME_POOLS := 3            ## 끈적이 웅덩이 수
@@ -177,10 +218,10 @@ const ARENA_CENTER := Vector2(280, 210)
 const SPAWN_RADIUS_RATIO := 0.6   ## 라운드 시작 위치: 아레나 반지름의 60% 원 위에 고르게
 
 # ── 아레나 · 용암 ─────────────────────────────────────
-const ARENA_RADIUS := 150.0
+const ARENA_RADIUS := 170.0       ## 처음엔 넓게 (M18: 150 → 170), 점점 좁아진다
 const ARENA_MIN_RADIUS := 55.0
 const SHRINK_INTERVAL := 12.0     ## 몇 초마다 줄어드나
-const SHRINK_STEP := 16.0         ## 한 번에 줄어드는 반지름
+const SHRINK_STEP := 18.0         ## 한 번에 줄어드는 반지름
 const SHRINK_WARNING := 2.0       ## 줄어들기 몇 초 전부터 가장자리 경고
 const SHRINK_SPEED := 24.0        ## 줄어드는 애니메이션 속도 (반지름/초)
 const LAVA_DPS := 12.0            ## 용암 위 초당 데미지
@@ -218,6 +259,8 @@ const KNOCK_DAMPING := 2.2
 const KNOCK_STOP_SPEED := 6.0     ## 이보다 느려지면 넉백 끝
 const KNOCK_CONTROL_SPEED := 160.0  ## 넉백 속도가 이만큼이면 걷기 조작이 최소가 된다
 const KNOCK_MIN_CONTROL := 0.15   ## 강하게 밀려나는 중에도 남는 걷기 조작 비율
+const LAVA_MIN_CONTROL := 0.5    ## 용암 위에서는 넉백 중에도 걷기 조작이 이만큼은 남는다 (돌아오기)
+const LAVA_PULL_CAP := 0.5       ## 용암 위에서 발판 반대쪽으로 끌리는 힘은 걷는 속도의 이 비율까지만 (블랙홀·중력장에 갇히지 않게)
 const LOW_HP_KNOCK_BONUS := 0.6   ## 체력 0에 가까울수록 넉백 최대 +60%
 
 # ── 치명타 (강타) ─────────────────────────────────────
@@ -329,6 +372,7 @@ enum Aug {
 	DOPPEL, FART, BANANA_DROP, REVENGE, CURVE_FB, HEX, COIN_RAIN, TRAMPOLINE, SNOWBALL, BALLOON, STOMP, MIRROR, SANTA, FROG_PAL,
 	BLACKHOLE, SPLIT_FB, BOOMERANG, STORM_CLOUD, MINE, REWIND, KINGSLAYER, GAMBLER, BERSERK, PHASE_WALK, ICE_FB,
 	SHIELD_BURST, DOUBLE_BOX, BOX_MAGNET, UNDERDOG, BLOODLUST, CHAOS_STAFF, RECOIL, EARTHQUAKE, SWAP_SHOT, LAST_WILL, CRIT_RESET,
+	Q_BOUNCE, Q_GRAVITY, E_STORM, E_RING, R_SWARM, R_GIANT, F_ULTIMATE, F_CHARGE, B_MULTI, B_JUMP,
 }
 const OFFER_SIZE := 3
 const REROLL_COST := 2
@@ -398,7 +442,57 @@ const AUGMENTS := {
 	Aug.SWAP_SHOT: {"name": "위치 교환탄", "desc": "유도탄에 맞은 사람과\n자리를 바꾼다", "tier": 1, "needs": Spell.HOMING},
 	Aug.LAST_WILL: {"name": "자폭", "desc": "탈락하는 순간\n그 자리가 크게 폭발", "tier": 0, "needs": -1},
 	Aug.CRIT_RESET: {"name": "치명 연쇄", "desc": "치명타를 내면\n모든 스킬 쿨다운 초기화", "tier": 1, "needs": -1},
+	# ── M18 스킬 변신: 키 하나의 스킬이 완전히 다른 스킬로 바뀐다 (키마다 하나만) ──
+	Aug.Q_BOUNCE: {"name": "[Q] 튕튕 폭탄", "desc": "화염구 대신 폭탄을 던진다\n세 번 튕긴 뒤 크게 펑!", "tier": 1, "needs": Spell.FIREBALL, "xform": Spell.FIREBALL},
+	Aug.Q_GRAVITY: {"name": "[Q] 중력장", "desc": "화염구 대신 구슬을 던져\n큰 중력장으로 빨아들인다", "tier": 1, "needs": Spell.FIREBALL, "xform": Spell.FIREBALL},
+	Aug.E_STORM: {"name": "[E] 번개 폭풍", "desc": "번개 대신 조준한 곳에\n번개 3개가 쏟아진다", "tier": 1, "needs": Spell.LIGHTNING, "xform": Spell.LIGHTNING},
+	Aug.E_RING: {"name": "[E] 번개 고리", "desc": "번개 대신 내 주위를\n번개 고리로 쾅!", "tier": 0, "needs": Spell.LIGHTNING, "xform": Spell.LIGHTNING},
+	Aug.R_SWARM: {"name": "[R] 미사일 떼", "desc": "유도탄 대신 작은 유도\n미사일 5발이 우르르", "tier": 1, "needs": Spell.HOMING, "xform": Spell.HOMING},
+	Aug.R_GIANT: {"name": "[R] 거대 유도탄", "desc": "느리지만 엄청 큰\n유도탄 한 발 (넉백 ×1.7)", "tier": 0, "needs": Spell.HOMING, "xform": Spell.HOMING},
+	Aug.F_ULTIMATE: {"name": "[F] 극한의 공격", "desc": "반사막 대신 앞으로\n거대한 폭발을 날린다", "tier": 2, "needs": Spell.REFLECT, "xform": Spell.REFLECT},
+	Aug.F_CHARGE: {"name": "[F] 몸통 박치기", "desc": "반사막 대신 앞으로 돌진해\n부딪힌 적을 날려 버린다", "tier": 1, "needs": Spell.REFLECT, "xform": Spell.REFLECT},
+	Aug.B_MULTI: {"name": "[Space] 연속 순간이동", "desc": "짧은 순간이동을\n아주 자주 쓸 수 있다", "tier": 1, "needs": Spell.BLINK, "xform": Spell.BLINK},
+	Aug.B_JUMP: {"name": "[Space] 대도약", "desc": "멀리 뛰어 내려찍는다\n(착지 충격파, 쿨 조금 김)", "tier": 0, "needs": Spell.BLINK, "xform": Spell.BLINK},
 }
+## 스킬 변신의 쿨다운 배율 (원래 스킬 쿨다운에 곱함)
+const XFORM_CD := {
+	Aug.Q_BOUNCE: 1.3, Aug.Q_GRAVITY: 1.8, Aug.E_STORM: 1.2, Aug.E_RING: 1.0, Aug.R_SWARM: 1.0, Aug.R_GIANT: 1.2,
+	Aug.F_ULTIMATE: 1.0, Aug.F_CHARGE: 0.8, Aug.B_MULTI: 0.25, Aug.B_JUMP: 1.4,
+}
+const BOUNCE_SPEED := 140.0       ## 튕튕 폭탄
+const BOUNCE_LIFE := 1.5
+const BOUNCE_RADIUS := 52.0
+const BOUNCE_KNOCK := 270.0
+const BOUNCE_DAMAGE := 10.0
+const GRAVITY_SPEED := 130.0      ## 중력장 구슬
+const GRAVITY_LIFE := 1.0
+const GRAVITY_TIME := 2.6
+const GRAVITY_RANGE := 85.0
+const GRAVITY_PULL := 140.0
+const ESTORM_COUNT := 3           ## 번개 폭풍
+const ESTORM_SPREAD := 26.0
+const ESTORM_WARN := 0.55
+const ERING_RADIUS := 58.0        ## 번개 고리
+const ERING_KNOCK := 240.0
+const ERING_DAMAGE := 6.0
+const SWARM_COUNT := 5            ## 미사일 떼
+const SWARM_POWER := 0.35
+const SWARM_SPREAD := 1.0         ## 라디안 (양옆 ±1)
+const RGIANT_RADIUS := 2.5        ## 거대 유도탄 배율
+const RGIANT_POWER := 1.7
+const RGIANT_SPEED := 0.7
+const ULT_RANGE := 95.0           ## 극한의 공격
+const ULT_ANGLE := 0.62           ## 라디안 (약 ±35°)
+const ULT_KNOCK := 320.0
+const ULT_DAMAGE := 12.0
+const CHARGE_SPEED := 420.0       ## 몸통 박치기 (넉백 속도로 돌진)
+const CHARGE_TIME := 0.35
+const CHARGE_KNOCK := 280.0
+const CHARGE_DAMAGE := 6.0
+const BMULTI_RANGE := 0.55        ## 연속 순간이동 거리 배율
+const BJUMP_RANGE := 1.6          ## 대도약 거리 배율
+const BJUMP_RADIUS := 48.0
+const BJUMP_KNOCK := 240.0
 const BLACKHOLE_TIME := 2.0
 const BLACKHOLE_RANGE := 55.0
 const BLACKHOLE_PULL := 125.0

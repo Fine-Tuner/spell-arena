@@ -60,6 +60,11 @@ const BUFF_COLORS := [Color.WHITE, Color("#ff5a5a"), Color("#59ffb0"), Color("#5
 	# 2탄: 수면 연보라, 묘약 분홍, 자석 빨강, 로켓 주황, 자리 바꾸기 하늘, 유령 흰빛, 젤리 연두, 회오리 회색, 얼음 하늘, 폭죽 분홍, 황금 금색, 재채기 노랑
 	Color("#a8a0ff"), Color("#ff6ab0"), Color("#ff4d4d"), Color("#ff9a3c"), Color("#7dd8ff"), Color("#e8f0ff"),
 	Color("#9dff6a"), Color("#c9c4d6"), Color("#9fe6ff"), Color("#ff7ad9"), Color("#ffcf3d"), Color("#fff07a")]
+## 팀전 (M18): 레드 · 블루
+const TEAM_COLORS := [Color("#ff5a5a"), Color("#4da6ff")]
+const TEAM_NAMES := ["레드 팀", "블루 팀"]
+
+
 ## 상자를 먹은 사람에게 보여 줄 한 줄 설명
 const BUFF_ANNOUNCE := ["", "크게, 세게!", "빠르게!", "3초 반사막!", "분신술! 같이 쏴요", "앗, 몸이 커졌다...",
 	"작아졌다! 잘 날아가요", "조작이 거꾸로!", "미끌미끌~", "폭탄! 다른 사람에게 닿아서 넘기세요", "꽝! 아무것도 없다",

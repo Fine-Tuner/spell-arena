@@ -29,6 +29,40 @@ static func in_hole(terrain: Dictionary, pos: Vector2, arena_radius: float) -> b
 	return pos.distance_to(Tuning.ARENA_CENTER) < hole_radius(arena_radius)
 
 
+## 결투장: 싸우는 사람은 감옥 벽 너머로 못 간다 (호스트·참가자 예측이 같은 함수를 쓴다)
+static func keep_off_jails(terrain: Dictionary, pos: Vector2) -> Vector2:
+	if int(terrain.get("kind", 0)) != Tuning.Arena.DUEL:
+		return pos
+	var left := Tuning.jail_wall_x(0, Tuning.JAIL_WALLS - 1) + Tuning.JAIL_BARRIER
+	var right := Tuning.jail_wall_x(1, Tuning.JAIL_WALLS - 1) - Tuning.JAIL_BARRIER
+	return Vector2(clampf(pos.x, left, right), pos.y)
+
+
+## 발판 밖(용암·구멍)인가: 보통은 큰 원 밖이나 도넛 구멍, 결투장은 모든 작은 경기장 밖
+static func off_floor(terrain: Dictionary, pos: Vector2, arena_radius: float) -> bool:
+	if int(terrain.get("kind", 0)) == Tuning.Arena.DUEL:
+		return nearest_ring(terrain, pos, arena_radius).z < 0.0
+	return pos.distance_to(Tuning.ARENA_CENTER) > arena_radius or in_hole(terrain, pos, arena_radius)
+
+
+## 결투장: 가장 가까운 경기장 Vector3(x, y, 줄어든 반지름). z가 음수면 그 경기장 밖 (−반지름).
+## 결투장이 아니면 큰 아레나 하나
+static func nearest_ring(terrain: Dictionary, pos: Vector2, arena_radius: float) -> Vector3:
+	if int(terrain.get("kind", 0)) != Tuning.Arena.DUEL or terrain.get("pools", []).is_empty():
+		var r := arena_radius if pos.distance_to(Tuning.ARENA_CENTER) <= arena_radius else -arena_radius
+		return Vector3(Tuning.ARENA_CENTER.x, Tuning.ARENA_CENTER.y, r)
+	var scale := arena_radius / Tuning.ARENA_RADIUS
+	var best := Vector3.ZERO
+	var best_gap := INF
+	for ring: Vector3 in terrain["pools"]:
+		var rr := ring.z * scale
+		var gap := pos.distance_to(Vector2(ring.x, ring.y)) - rr
+		if gap < best_gap:
+			best_gap = gap
+			best = Vector3(ring.x, ring.y, rr if gap <= 0.0 else -rr)
+	return best
+
+
 static func hole_radius(arena_radius: float) -> float:
 	return Tuning.DONUT_HOLE * arena_radius / Tuning.ARENA_RADIUS
 

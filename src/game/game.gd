@@ -77,6 +77,9 @@ func _ready() -> void:
 	_hud.card_requested.connect(_on_card_requested)
 	_hud.reroll_requested.connect(_on_reroll_requested)
 	_hud.job_requested.connect(_on_job_requested)
+	_hud.team_mode_requested.connect(func(on: bool) -> void:
+		if multiplayer.is_server():
+			_sim.set_team_mode(on))
 	if Net.platform == Tuning.Platform.MOBILE:
 		_setup_touch()
 	NetLog.add("[game] enter: %s, mode=%s, room=%s, platform=%s" % [
@@ -85,10 +88,12 @@ func _ready() -> void:
 
 	if multiplayer.is_server():
 		_sim = Sim.new()
-		var forced := ["normal", "ice", "abyss", "slime", "redlight", "bouncy", "carousel", "storm", "donut", "pillars"].find(DevArgs.value("arena"))
+		var forced := ["normal", "ice", "abyss", "slime", "redlight", "bouncy", "carousel", "storm", "donut", "pillars", "duel"].find(DevArgs.value("arena"))
 		if forced >= 0:   # 개발용: 맵 고정 (대기실 포함)
 			_sim.forced_arena = forced
 			_sim._set_arena(forced)
+		if DevArgs.has("team"):   # 개발용: 처음부터 팀전
+			_sim.set_team_mode(true)
 		if DevArgs.value("augs") != "":   # 개발용: 경기 시작 때 모두에게 증강 (all 또는 ORBS,TRIPLE)
 			for name in DevArgs.value("augs").split(","):
 				if name == "all":
@@ -529,7 +534,7 @@ func _play_event(ev: Dictionary) -> void:
 		_record_stats(ev)
 	if ev["type"] in ["round_start", "match_end", "match_abort"]:
 		NetLog.add("[game] event %s %s" % [ev["type"], ev.get("round", "")])
-	if _log_events and ev["type"] in ["round_start", "fight", "round_end", "death", "match_end", "match_abort", "shrink", "buy"]:
+	if _log_events and ev["type"] in ["round_start", "fight", "round_end", "death", "match_end", "match_abort", "shrink", "buy", "wall_break", "jail_hit", "jail_out"]:
 		var info := ev.duplicate()
 		info.erase("t")
 		print("[EVENT t=%d] %s" % [ev["t"], info])

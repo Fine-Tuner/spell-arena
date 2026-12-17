@@ -695,6 +695,21 @@ func _node(parent: Node3D, pos: Vector3) -> Node3D:
 	return n
 
 
+## 내 캐릭터 강조: 외곽선을 노랗고 두껍게 (여럿이 섞여 있어도 한눈에)
+var _highlighted := false
+
+
+func set_highlight(on: bool) -> void:
+	if on == _highlighted:
+		return
+	_highlighted = on
+	for m in _materials:
+		var o := m.next_pass as ShaderMaterial
+		if o:
+			o.set_shader_parameter("color", Color("#ffe14d") if on else Color(0.07, 0.05, 0.1, 1.0))
+			o.set_shader_parameter("thickness", 0.055 if on else MeshKit.OUTLINE_THICKNESS)
+
+
 func _part(parent: Node3D, mesh: Mesh, pos: Vector3, c: Color, outlined: bool = true) -> MeshInstance3D:
 	var m := MeshKit.toon_material(c, outlined)
 	_materials.append(m)

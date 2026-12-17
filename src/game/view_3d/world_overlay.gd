@@ -86,6 +86,11 @@ func _draw() -> void:
 	for id: int in players:
 		var p: Dictionary = players[id]
 		if (int(p["fl"]) & PlayerState.FLAG_ALIVE) != 0:
+			var tm := int(_roster.get(id, {}).get("tm", -1))
+			if tm >= 0 and bool(_frame.get("tmode", false)):   # 팀전: 발밑에 팀 색 고리
+				_ground_ring(p["pos"], 9.0, Color(Look.TEAM_COLORS[tm], 0.85), 2.0)
+			if id == _me:
+				_draw_me_marker(p)
 			_draw_status(id, p)
 			_draw_tag(id, p)
 	# 분신도 주인과 똑같은 이름표 (누가 진짜인지 헷갈리게)
@@ -99,6 +104,18 @@ func _draw() -> void:
 	_draw_crate_marks()
 
 
+## 내 캐릭터 표시: 발밑에서 퍼지는 노란 고리 + 머리 위에서 통통 튀는 노란 화살표 ("여기가 나")
+func _draw_me_marker(p: Dictionary) -> void:
+	var ph := fmod(_clock * 1.2, 1.0)
+	_ground_ring(p["pos"], 11.0, Color(1.0, 0.88, 0.3, 0.9), 2.0)
+	_ground_ring(p["pos"], lerpf(11.0, 22.0, ph), Color(1.0, 0.88, 0.3, 0.7 * (1.0 - ph)), 1.0)
+	var body: Array = Tuning.BUFF_BODY.get(int(p.get("bf", 0)), [1.0])
+	var top := view.project_on_grid(p["pos"], 2.0 * float(body[0])) + Vector2(0, -18 - absf(sin(_clock * 5.0)) * 4.0).round()
+	var tri := PackedVector2Array([top + Vector2(-7, -8), top + Vector2(7, -8), top + Vector2(0, 0)])
+	draw_colored_polygon(tri, Color(0, 0, 0, 0.85))
+	draw_colored_polygon(PackedVector2Array([top + Vector2(-5, -7), top + Vector2(5, -7), top + Vector2(0, -2)]), Look.ACCENT)
+
+
 ## 머리 위: [아이콘] 이름 + 체력바
 func _draw_tag(id: int, p: Dictionary) -> void:
 	var body: Array = Tuning.BUFF_BODY.get(int(p.get("bf", 0)), [1.0])
@@ -109,6 +126,9 @@ func _draw_tag(id: int, p: Dictionary) -> void:
 	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 	var name_pos := head + Vector2(-width / 2.0 + 5.0, -6.0)
 	var text_color := Color(1, 1, 0.75) if id == _me else Color(1, 1, 1, 0.9)
+	var tm := int(info.get("tm", -1))
+	if tm >= 0 and bool(_frame.get("tmode", false)) and id != _me:   # 팀전: 이름도 팀 색
+		text_color = Look.TEAM_COLORS[tm].lightened(0.25)
 	draw_string_outline(font, name_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0, 0, 0, 0.9))
 	draw_string(font, name_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, text_color)
 	Look.draw_platform_icon(self, info.get("pf", Tuning.Platform.PC), name_pos + Vector2(-7, -4), text_color)
@@ -197,7 +217,7 @@ func _draw_hazards() -> void:
 	for v: Dictionary in _frame.get("vx", {}).values():   # 블랙홀: 보라 소용돌이 고리가 안쪽으로
 		for k2 in 4:
 			var ph := fmod(_clock * 2.0 + k2 / 4.0, 1.0)
-			_ground_ring(v["pos"], lerpf(Tuning.BLACKHOLE_RANGE, 3.0, ph), Color(0.55, 0.25, 1.0, 0.8 * ph), 2.0)
+			_ground_ring(v["pos"], lerpf(float(v.get("r", Tuning.BLACKHOLE_RANGE)), 3.0, ph), Color(0.55, 0.25, 1.0, 0.8 * ph), 2.0)
 		var vc := view.project_on_grid(v["pos"], 0.3)
 		draw_circle(vc, 4.0, Color(0.05, 0.0, 0.1))
 		draw_arc(vc, 5.0, 0, TAU, 12, Color(0.7, 0.4, 1.0), 1.0)
@@ -266,6 +286,14 @@ func _draw_effect(e: Dictionary) -> void:
 			var meta: Array = SHEETS[e["sheet"]]
 			var fi := mini(int(e["age"] * float(meta[2])), int(meta[1]) - 1)
 			_draw_sheet_frame(e["sheet"], fi, view.project_on_grid(e["pos"], e.get("h", 0.0)), c)
+		"cone":   # 부채꼴 폭발 (극한의 공격)
+			var d0: Vector2 = e["dir"]
+			var pts := PackedVector2Array([view.project(e["pos"], 0.1)])
+			var reach: float = e["size"] * lerpf(0.4, 1.0, minf(k * 3.0, 1.0))
+			for i in 9:
+				pts.append(view.project((e["pos"] as Vector2) + d0.rotated(lerpf(-Tuning.ULT_ANGLE, Tuning.ULT_ANGLE, i / 8.0)) * reach, 0.1))
+			draw_colored_polygon(pts, Color(c, 0.45 * (1.0 - k)))
+			draw_polyline(pts + PackedVector2Array([pts[0]]), Color(1, 0.9, 0.6, 1.0 - k), 2.0)
 		"tracer":
 			# 술래의 총알: 굵은 빨간 선이 번쩍 → 가늘어지며 사라짐
 			var a := view.project(e["from"], 3.2)

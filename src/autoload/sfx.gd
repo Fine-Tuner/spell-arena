@@ -108,6 +108,10 @@ func on_event(ev: Dictionary, me: int) -> void:
 				play("hit", 0.0 if involved else -3.0, 1.15 if mine else 1.0)
 		"clash":
 			play("clash", -2.0)
+		"wall_break":
+			play("shrink", -4.0, 1.4)
+		"jail_out":
+			play("go", -4.0, 1.2)
 		"reflect":
 			play("reflect", vol, 1.3)
 		"death":
@@ -180,5 +184,22 @@ func on_event(ev: Dictionary, me: int) -> void:
 			play("wind", -4.0, 1.4)
 		"santa", "doppel":
 			play("prism", -4.0)
+		"ult":
+			play("crit", 1.0, 0.7)
+			play("bomb", -2.0, 1.3)
+		"charge":
+			play("blink", 0.0, 0.6)
+		"bomb_land", "mine", "last_will":
+			play("bomb", -1.0)
+		"thunder", "storm_strike":
+			play("lightning", -1.0, 0.8)
+		"vortex":
+			play("wind", -3.0, 0.6)
+		"bounce":
+			play("pickup", -3.0, 0.8)
+		"rewind":
+			play("phoenix", -2.0, 1.3)
+		"quake":
+			play("shrink", 0.0, 0.7)
 		"rl_shot":
 			play("gunshot", 0.0 if mine else -3.0)

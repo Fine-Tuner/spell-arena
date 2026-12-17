@@ -20,6 +20,7 @@ signal invite_requested               ## 온라인 방 대기실에서 "초대 �
 signal card_requested(index: int)
 signal reroll_requested
 signal job_requested(job: int)        ## 대기실에서 직업 바꾸기
+signal team_mode_requested(on: bool)  ## 대기실에서 팀전 켜기/끄기 (방장)
 signal leave_requested
 
 const FONT_SMALL := 9
@@ -108,6 +109,8 @@ class Board extends Control:
 			var x := r.position.x + 4.0
 			var a := 1.0 if row["alive"] else 0.4
 			draw_rect(Rect2(x, y + 2, 6, 6), Color(row["color"], a))
+			if int(row.get("tm", -1)) >= 0:   # 팀전: 줄 왼쪽에 팀 색 막대
+				draw_rect(Rect2(r.position.x + 1, y + 1, 2, 9), Color(Look.TEAM_COLORS[int(row["tm"])], a))
 			Look.draw_platform_icon(self, row["pf"], Vector2(x + 13, y + 5), Color(1, 1, 1, 0.55 * a))
 			var name_c := Color(Look.ACCENT, a) if row["me"] else Color(1, 1, 1, 0.9 * a)
 			draw_string(font, Vector2(x + 21, y + 9), row["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 9, name_c)
@@ -142,6 +145,9 @@ var _lobby_box: BoxContainer          ## 세로(PC·모바일 세로) / 가로(�
 var _lobby_info: VBoxContainer
 var _lobby_sep1: Control
 var _job_label: Label
+var _team_button: Button
+var _team_mode := false
+var _my_team_id := -1
 var _job_hint := -99.0                ## 직업 설명을 보여 줄 남은 시간 (모바일 가로)
 var _play_box: BoxContainer
 var _portrait := false
@@ -371,6 +377,9 @@ func _build_lobby() -> void:
 		_bot_buttons.add_child(b)
 		if sig == bot_level_requested:
 			_bot_level_button = b
+	_team_button = _small_button("개인전", func() -> void: team_mode_requested.emit(not _team_mode))
+	_team_button.tooltip_text = "개인전 ↔ 팀전 (레드 대 블루)"
+	play.add_child(_team_button)
 	_start_button = Button.new()
 	_start_button.text = "경기 시작"
 	_start_button.focus_mode = Control.FOCUS_NONE
@@ -634,7 +643,9 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 	if job_now != _my_job or _job_hint < -50.0:   # 직업을 바꿨거나 처음 들어왔을 때 설명을 4초 보여 준다
 		_job_hint = 4.0
 	_my_job = job_now
+	_my_team_id = int(my_info.get("tm", -1))
 
+	_team_mode = bool(frame.get("tmode", false))
 	_update_pill(frame, roster, is_host)
 	_update_board(frame, roster, me, warmup)
 	_update_lobby(roster, is_host, warmup and not tutorial_mode and not my_info.is_empty())
@@ -668,6 +679,10 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 		_hint.offset_right = -232.0 if narrow else -8.0
 
 
+func _my_team() -> int:
+	return _my_team_id
+
+
 ## 아래 가운데 상태 한 줄: 우선순위 순서로 하나만
 func _hint_text(frame: Dictionary, mine: Dictionary, phase: int) -> String:
 	var dead := not mine.is_empty() and (int(mine.get("fl", 0)) & PlayerState.FLAG_ALIVE) == 0
@@ -680,6 +695,15 @@ func _hint_text(frame: Dictionary, mine: Dictionary, phase: int) -> String:
 		return ""
 	if dead:
 		return "관전 중 · 다음 라운드를 기다려요"
+	if mine.get("jl", false):
+		var walls: Array = frame.get("jw", [0, 0])
+		var my_wall := int(walls[clampi(_my_team(), 0, 1)]) if _my_team() >= 0 else 0
+		return "감옥 대기 중 · 벽 %d겹 · 살짝 움직여 피하세요! 맞으면 탈락" % my_wall if my_wall > 0 else "감옥 벽이 다 깨졌어요! 살짝 움직여 피하세요"
+	if arena == Tuning.Arena.DUEL and phase == Tuning.Phase.FIGHT:
+		var jw: Array = frame.get("jw", [0, 0])
+		var enemy := 1 - _my_team() if _my_team() >= 0 else -1
+		if enemy >= 0 and int(jw[enemy]) > 0:
+			return "상대 감옥 벽 %d겹 · 쏴서 깨면 감옥 안 상대를 노릴 수 있어요" % int(jw[enemy])
 	var buff := int(mine.get("bf", 0))
 	if buff == Tuning.Buff.BOMB:
 		return "폭탄! 다른 사람에게 닿아서 넘기세요 %d초" % ceili(float(mine.get("bt", 0.0)))
@@ -704,7 +728,9 @@ func _update_pill(frame: Dictionary, roster: Dictionary, is_host: bool) -> void:
 			var st := float(frame.get("st", 0.0))
 			var shrinking := float(frame.get("ar", Tuning.ARENA_RADIUS)) > Tuning.ARENA_MIN_RADIUS + 1.0
 			var warn := bool(frame.get("aw", false))
-			_pill.set_content("라운드 %d · %s" % [round_no, arena_name],
+			var ts: Array = frame.get("ts", [0, 0])
+			var team_txt := ("  레드 %d : %d 블루" % [int(ts[0]), int(ts[1])]) if _team_mode else ""
+			_pill.set_content("라운드 %d · %s%s" % [round_no, arena_name, team_txt],
 				("곧 줄어들어요!" if warn else "축소까지 %d초" % ceili(st)) if shrinking else "",
 				(st / Tuning.SHRINK_INTERVAL) if shrinking else -1.0, Color("#ff6a4d") if warn else Color.WHITE)
 		Tuning.Phase.ROUND_END:
@@ -724,8 +750,10 @@ func _update_board(frame: Dictionary, roster: Dictionary, me: int, warmup: bool)
 		var job: Dictionary = Tuning.job(int(info.get("jb", 0)))
 		rows.append({"name": str(info.get("name", "?")), "color": Look.player_color(roster, id), "wins": int(info.get("sc", 0)),
 			"me": id == me, "alive": warmup or p.is_empty() or (int(p.get("fl", 0)) & PlayerState.FLAG_ALIVE) != 0,
-			"job": job["name"], "job_color": job["color"], "pf": int(info.get("pf", 0))})
-	if not warmup:   # 경기 중엔 이긴 라운드 많은 순
+			"job": job["name"], "job_color": job["color"], "pf": int(info.get("pf", 0)), "tm": int(info.get("tm", -1))})
+	if _team_mode:   # 팀전: 팀끼리 모아서
+		rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["tm"] < b["tm"])
+	elif not warmup:   # 경기 중엔 이긴 라운드 많은 순
 		rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["wins"] > b["wins"])
 	_board.set_rows(rows, warmup)
 
@@ -760,6 +788,9 @@ func _update_lobby(roster: Dictionary, is_host: bool, show: bool) -> void:
 	_job_name.add_theme_color_override("font_color", job["color"])
 	_job_desc.text = job["desc"]
 	_bot_buttons.visible = is_host
+	_team_button.visible = is_host
+	_team_button.text = "팀전 (레드 대 블루) ▶" if _team_mode else "개인전 ▶"
+	_team_button.add_theme_color_override("font_color", Color("#ff9a9a") if _team_mode else Color.WHITE)
 	_start_button.visible = is_host
 	_start_button.disabled = not enough
 	_start_button.text = "경기 시작" if enough else "봇을 추가하세요"   # 모바일은 안내 칸이 없으니 버튼이 대신 알려 준다
@@ -775,7 +806,8 @@ func _update_result(frame: Dictionary, roster: Dictionary, is_host: bool) -> voi
 	if not _result.visible:
 		return
 	var winner := int(frame.get("mw", 0))
-	_result_title.text = "★ %s 우승 ★" % _name(roster, winner)
+	var wteam := int(roster.get(winner, {}).get("tm", -1))
+	_result_title.text = ("★ %s 우승 ★" % Look.TEAM_NAMES[wteam]) if _team_mode and wteam >= 0 else "★ %s 우승 ★" % _name(roster, winner)
 	var ids := roster.keys()
 	ids.sort_custom(func(a: int, b: int) -> bool: return int(roster[a].get("sc", 0)) > int(roster[b].get("sc", 0)))
 	var lines := PackedStringArray()
@@ -793,7 +825,11 @@ func on_event(ev: Dictionary, roster: Dictionary, me: int) -> void:
 			announce("시작!")
 		"round_end":
 			var w: int = ev.get("winner", 0)
-			announce("%s 승리" % _name(roster, w) if w != 0 else "무승부", Look.ACCENT if w == me else Color.WHITE)
+			var wt := int(ev.get("team", -1))
+			if wt >= 0:
+				announce("%s 승리!" % Look.TEAM_NAMES[wt], Look.TEAM_COLORS[wt])
+			else:
+				announce("%s 승리" % _name(roster, w) if w != 0 else "무승부", Look.ACCENT if w == me else Color.WHITE)
 			var bonus: int = int((ev.get("cb", {}) as Dictionary).get(me, 0))
 			if bonus > 0:
 				_push_feed("따라잡기 보너스 +%dG" % bonus)
