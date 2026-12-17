@@ -7,7 +7,8 @@ enum Phase { WARMUP, COUNTDOWN, FIGHT, ROUND_END, SHOP, MATCH_END }
 enum Arena { NORMAL, ICE, ABYSS, SLIME, REDLIGHT }
 ## 보급 상자 내용 (상자는 전부 "?" 신비 상자라 열어 보기 전엔 모른다)
 ##   좋음: 초인·신속·보호막·그림자 분신 / 나쁨·웃김: 비대·꼬마·거꾸로·바나나·폭탄(돌리기)·꽝
-enum Buff { NONE, GIANT, HASTE, SHIELD, CLONES, BLOAT, TINY, REVERSE, BANANA, BOMB, DUD }
+enum Buff { NONE, GIANT, HASTE, SHIELD, CLONES, BLOAT, TINY, REVERSE, BANANA, BOMB, DUD,
+	SLEEP, CHARM, MAGNET, ROCKET, SWAP, GHOST, JELLY, TORNADO, FREEZE, CONFETTI, GOLD, SNEEZE }
 
 # ── 맵 변형 ──────────────────────────────────────────
 const ARENA_NAMES := ["용암 발판", "빙판", "낭떠러지", "독 늪", "무궁화 꽃이 피었습니다"]
@@ -63,12 +64,51 @@ const GIANT_TAKE := 0.5           ## 초인: 내가 받는 넉백 배율
 const HASTE_SPEED := 1.45         ## 신속: 걷기 속도 배율
 const HASTE_COOLDOWN := 1.8       ## 신속: 쿨다운이 이 배로 빨리 찬다
 const SHIELD_TIME := 3.0          ## 보호막: 반사막 지속 (초)
-const BUFF_NAMES := ["", "초인", "신속", "보호막", "그림자 분신", "비대 저주", "꼬마", "거꾸로", "바나나 껍질", "폭탄", "꽝"]
+const BUFF_NAMES := ["", "초인", "신속", "보호막", "그림자 분신", "비대 저주", "꼬마", "거꾸로", "바나나 껍질", "폭탄", "꽝",
+	"수면 가스", "사랑의 묘약", "인간 자석", "로켓 엉덩이", "자리 바꾸기", "유령화", "젤리 몸", "회오리 소환", "얼음땡", "파티 폭죽", "황금 상자", "재채기"]
 ## 상자에서 나올 비율 (좋은 것 약 55%, 나쁘거나 웃긴 것 약 45%)
 const BUFF_WEIGHTS := {
 	Buff.GIANT: 11, Buff.HASTE: 11, Buff.SHIELD: 9, Buff.CLONES: 14,
 	Buff.BLOAT: 9, Buff.TINY: 9, Buff.REVERSE: 8, Buff.BANANA: 8, Buff.BOMB: 11, Buff.DUD: 6,
+	Buff.SLEEP: 6, Buff.CHARM: 6, Buff.MAGNET: 6, Buff.ROCKET: 6, Buff.SWAP: 6, Buff.GHOST: 6,
+	Buff.JELLY: 6, Buff.TORNADO: 6, Buff.FREEZE: 6, Buff.CONFETTI: 5, Buff.GOLD: 6, Buff.SNEEZE: 6,
 }
+## 열자마자 끝나는 상자 (계속 남는 강화가 아니다 → 들고 있던 강화·폭탄을 안 건드린다)
+const INSTANT_BUFFS := [Buff.DUD, Buff.SWAP, Buff.TORNADO, Buff.FREEZE, Buff.CONFETTI, Buff.GOLD]
+# ── 신비 상자 2탄 (M16) ──
+const SLEEP_TIME := 2.5           ## 수면 가스: 쿨쿨 (못 걷고 못 쏨). 맞으면 놀라서 깬다
+const SLEEP_WAKE_KNOCK := 1.3     ## 자다가 맞으면 넉백 ×1.3
+const CHARM_TIME := 3.5           ## 사랑의 묘약: 가장 가까운 적 쪽으로 끌려간다
+const CHARM_PULL := 55.0
+const MAGNET_TIME := 4.0          ## 인간 자석: 주변 사람을 나에게 끌어당긴다
+const MAGNET_PULL := 50.0
+const MAGNET_RANGE := 200.0
+const ROCKET_TIME := 3.4          ## 로켓 엉덩이: 바라보는 쪽으로 펑펑 튀어나간다
+const ROCKET_INTERVAL := 1.1
+const ROCKET_KNOCK := 190.0
+const GHOST_TIME := 4.0           ## 유령화: 공격이 통과한다 (대신 나도 못 쏜다). 용암은 그대로 아프다
+const JELLY_TIME := 5.0           ## 젤리 몸: 닿은 사람을 띠용 튕겨낸다
+const JELLY_KNOCK := 230.0
+const JELLY_SELF := 90.0
+const JELLY_COOLDOWN := 0.5
+const TORNADO_LIFE := 6.0         ## 회오리 소환: 아레나를 돌아다니며 빨아들이고 날려 보낸다
+const TORNADO_SPEED := 45.0
+const TORNADO_PULL_RANGE := 60.0
+const TORNADO_PULL := 70.0
+const TORNADO_FLING_RANGE := 16.0
+const TORNADO_FLING := 280.0
+const TORNADO_DAMAGE := 4.0
+const TORNADO_OWNER_SAFE := 1.5   ## 부른 사람은 처음 이만큼은 안 빨려 들어간다
+const TORNADO_HIT_COOLDOWN := 0.8
+const FREEZE_TIME := 1.6          ## 얼음땡: 나 빼고 모두 얼어붙는다
+const CONFETTI_RADIUS := 55.0     ## 파티 폭죽: 아프진 않지만 다 날아간다
+const CONFETTI_KNOCK := 140.0
+const GOLD_BOX := 6               ## 황금 상자: 골드
+const SNEEZE_DELAY := 1.3         ## 재채기: "에… 에…" 뒤 앞쪽 부채꼴을 날리고 나는 뒤로 튕긴다
+const SNEEZE_RANGE := 70.0
+const SNEEZE_ANGLE := 0.8         ## 라디안 (약 ±45°)
+const SNEEZE_KNOCK := 280.0
+const SNEEZE_SELF := 230.0
 ## 강화별 [몸 크기 배율, 맞는 크기 배율, 걷기 속도 배율, 받는 넉백 배율]
 const BUFF_BODY := {
 	Buff.GIANT: [1.35, 1.0, 1.0, GIANT_TAKE],
@@ -267,6 +307,7 @@ static func spell_price(spell: int, level: int) -> int:
 enum Aug {
 	TRIPLE, FIRE_BLAST, PIERCE, CHAIN, TWIN_HOMING, BLINK_NOVA, SPIKE_SHIELD, VAMP, HEAVY, SWIFT,
 	CRIT_UP, TIME_WARP, FRENZY, LAVA_BOOTS, LAST_STAND, METEOR_CALL, ORBS, PHOENIX, GIANT_START, LUCKY,
+	DOPPEL, FART, BANANA_DROP, REVENGE, CURVE_FB, HEX, COIN_RAIN, TRAMPOLINE, SNOWBALL, BALLOON, STOMP, MIRROR, SANTA, FROG_PAL,
 }
 const OFFER_SIZE := 3
 const REROLL_COST := 2
@@ -298,7 +339,48 @@ const AUGMENTS := {
 	Aug.PHOENIX: {"name": "불사조 깃털", "desc": "라운드마다 한 번,\n탈락하면 가운데서 부활", "tier": 2, "needs": -1},
 	Aug.GIANT_START: {"name": "거인의 시작", "desc": "라운드 시작 5초 동안\n초인 상태", "tier": 0, "needs": -1},
 	Aug.LUCKY: {"name": "행운의 손", "desc": "내가 연 상자는\n나쁜 게 안 나온다", "tier": 0, "needs": -1},
+	# ── M16 웃긴 증강 ──
+	Aug.DOPPEL: {"name": "도플갱어", "desc": "라운드마다 분신 4명과\n같이 시작한다", "tier": 2, "needs": -1},
+	Aug.FART: {"name": "방귀 점멸", "desc": "점멸한 자리에 뿡!\n주변을 밀쳐낸다", "tier": 1, "needs": Spell.BLINK},
+	Aug.BANANA_DROP: {"name": "바나나 투척", "desc": "4초마다 바나나 껍질을\n떨어뜨린다 (밟으면 미끌)", "tier": 0, "needs": -1},
+	Aug.REVENGE: {"name": "복수의 유령", "desc": "탈락하면 유령이 되어\n나를 민 사람을 때린다", "tier": 1, "needs": -1},
+	Aug.CURVE_FB: {"name": "휘는 화염구", "desc": "화염구가 적 쪽으로\n살짝 휘어 날아간다", "tier": 1, "needs": Spell.FIREBALL},
+	Aug.HEX: {"name": "저주 치명타", "desc": "치명타를 맞은 사람은\n2.5초 조작이 거꾸로", "tier": 0, "needs": -1},
+	Aug.COIN_RAIN: {"name": "동전 비", "desc": "맞힐 때마다 1골드\n(라운드마다 최대 8)", "tier": 0, "needs": -1},
+	Aug.TRAMPOLINE: {"name": "트램펄린", "desc": "라운드마다 한 번, 용암에\n빠지면 띠용 튕겨 돌아온다", "tier": 1, "needs": -1},
+	Aug.SNOWBALL: {"name": "눈덩이 화염구", "desc": "화염구가 멀리 갈수록\n커지고 세진다", "tier": 1, "needs": Spell.FIREBALL},
+	Aug.BALLOON: {"name": "풍선", "desc": "체력 35% 이하일 때\n둥실, 받는 넉백 -40%", "tier": 0, "needs": -1},
+	Aug.STOMP: {"name": "쿵쿵 발걸음", "desc": "3.5초마다 쿵!\n가까운 적을 밀쳐낸다", "tier": 0, "needs": -1},
+	Aug.MIRROR: {"name": "거울 피부", "desc": "날아온 투사체를 25%\n확률로 저절로 튕겨낸다", "tier": 1, "needs": -1},
+	Aug.SANTA: {"name": "산타", "desc": "라운드가 시작되면\n내 앞에 신비 상자가 뚝", "tier": 0, "needs": -1},
+	Aug.FROG_PAL: {"name": "개구리 친구", "desc": "애완 개구리가 따라다니며\n4초마다 적에게 독을 뱉는다", "tier": 2, "needs": -1},
 }
+const DOPPEL_TIME := 6.0
+const FART_RADIUS := 34.0
+const FART_KNOCK := 170.0
+const FART_DAMAGE := 3.0
+const BANANA_DROP_INTERVAL := 4.0
+const BANANA_PEEL_LIFE := 10.0
+const BANANA_PEEL_MAX := 3        ## 한 사람이 깔아 둘 수 있는 껍질 수
+const BANANA_SLIP_TIME := 2.5
+const REVENGE_KNOCK := 280.0
+const REVENGE_DAMAGE := 6.0
+const CURVE_TURN := 0.8           ## 휘는 화염구 회전 속도 (라디안/초, 유도탄은 2.4)
+const HEX_TIME := 2.5
+const COIN_RAIN_MAX := 8
+const TRAMPOLINE_KNOCK := 330.0
+const SNOWBALL_GROW := 1.0        ## 끝까지 날아가면 크기 +100%
+const SNOWBALL_POWER := 0.6       ## 끝까지 날아가면 넉백 +60%
+const BALLOON_HP := 0.35
+const BALLOON_TAKE := 0.6
+const STOMP_INTERVAL := 3.5
+const STOMP_RADIUS := 28.0
+const STOMP_KNOCK := 120.0
+const MIRROR_CHANCE := 0.25
+const FROG_PAL_INTERVAL := 4.0
+const FROG_PAL_RANGE := 220.0
+const FROG_PAL_KNOCK := 200.0
+const FROG_PAL_DAMAGE := 5.0
 const TRIPLE_ANGLE := 0.26        ## 양옆 화염구 각도 (라디안, 약 15°)
 const TRIPLE_SIDE_POWER := 0.6
 const FIRE_BLAST_RADIUS := 34.0

@@ -57,6 +57,15 @@ var round_kills := 0
 var last_kill_time := -99.0
 var multi_kills := 0
 var rl_shot_cd := 0.0          ## 무궁화: 다시 쏘이기까지
+# ── 신비 상자 2탄·웃긴 증강 (M16) ──
+var frozen_time := 0.0         ## 얼음땡: 얼어서 못 걷고 못 쏘는 남은 시간
+var rocket_timer := 0.0        ## 로켓 엉덩이: 다음 펑까지
+var jelly_cd := {}             ## 젤리 몸: {상대 id: 다시 튕기기까지}
+var banana_timer := 0.0        ## 바나나 투척 증강
+var stomp_timer := 0.0         ## 쿵쿵 발걸음 증강
+var frog_timer := 0.0          ## 개구리 친구 증강
+var trampoline_used := false   ## 트램펄린: 이번 라운드에 썼나
+var coin_rain := 0             ## 동전 비: 이번 라운드에 받은 골드
 
 
 ## 강화에 따른 몸 수치 (크기, 맞는 크기, 속도, 받는 넉백)
@@ -67,6 +76,16 @@ func body() -> Array:
 ## 맞는 반지름 (비대는 크고 꼬마는 작다)
 func radius() -> float:
 	return Tuning.PLAYER_RADIUS * float(body()[1])
+
+
+## 스킬을 쓸 수 있나 (자는 중·얼음·유령은 못 쏜다)
+func can_cast() -> bool:
+	return buff != Tuning.Buff.SLEEP and buff != Tuning.Buff.GHOST and frozen_time <= 0.0
+
+
+## 걸을 수 있나 (자는 중·얼음은 못 걷는다)
+func walk_allowed() -> bool:
+	return buff != Tuning.Buff.SLEEP and frozen_time <= 0.0
 
 
 func has_aug(a: int) -> bool:
@@ -160,6 +179,14 @@ func respawn(at: Vector2) -> void:
 	last_kill_time = -99.0
 	multi_kills = 0
 	rl_shot_cd = 0.0
+	frozen_time = 0.0
+	rocket_timer = 0.0
+	jelly_cd.clear()
+	banana_timer = Tuning.BANANA_DROP_INTERVAL
+	stomp_timer = Tuning.STOMP_INTERVAL
+	frog_timer = Tuning.FROG_PAL_INTERVAL
+	trampoline_used = false
+	coin_rain = 0
 	last_hitter = 0
 	death_order = -1
 	cooldowns.clear()
@@ -201,10 +228,15 @@ func tick_timers(dt: float) -> void:
 		buff_time -= dt
 		if buff_time <= 0.0:
 			buff_time = 0.0
-			if buff != Tuning.Buff.BOMB:   # 폭탄은 Sim이 터뜨린다 (그냥 사라지면 안 됨)
+			if buff != Tuning.Buff.BOMB and buff != Tuning.Buff.SNEEZE:   # 폭탄·재채기는 Sim이 터뜨린다 (그냥 사라지면 안 됨)
 				buff = Tuning.Buff.NONE
 	bomb_pass_cooldown = maxf(0.0, bomb_pass_cooldown - dt)
 	frenzy_time = maxf(0.0, frenzy_time - dt)
+	frozen_time = maxf(0.0, frozen_time - dt)
+	for k: int in jelly_cd.keys():
+		jelly_cd[k] = float(jelly_cd[k]) - dt
+		if jelly_cd[k] <= 0.0:
+			jelly_cd.erase(k)
 	rl_shot_cd = maxf(0.0, rl_shot_cd - dt)
 	for k: int in orb_hit_cd.keys():
 		orb_hit_cd[k] = float(orb_hit_cd[k]) - dt
@@ -217,11 +249,15 @@ func tick_timers(dt: float) -> void:
 
 ## 넉백을 받는다. 체력이 낮을수록 더 멀리 날아간다.
 func knock(dir: Vector2, strength: float) -> void:
+	if buff == Tuning.Buff.GHOST:   # 유령: 아무것도 안 닿는다
+		return
 	var bonus := 1.0 + Tuning.LOW_HP_KNOCK_BONUS * (1.0 - hp / max_hp)
 	bonus *= float(Tuning.job(job)["take"])
 	bonus *= float(body()[3])   # 초인 덜, 비대·꼬마 더
 	if augments.has(Tuning.Aug.HEAVY):
 		bonus *= Tuning.HEAVY_TAKE
+	if augments.has(Tuning.Aug.BALLOON) and hp <= max_hp * Tuning.BALLOON_HP:   # 풍선: 둥실
+		bonus *= Tuning.BALLOON_TAKE
 	knock_velocity += dir * strength * bonus
 
 
@@ -237,7 +273,7 @@ func step_movement(dt: float, can_walk: bool) -> void:
 	var speed_mult := float(body()[2]) * aug_speed()
 	if slime:
 		speed_mult *= Tuning.SLIME_SLOW
-	var target := _walk_velocity(dt) * speed_mult if can_walk and stuck_time <= 0.0 else Vector2.ZERO
+	var target := _walk_velocity(dt) * speed_mult if can_walk and stuck_time <= 0.0 and walk_allowed() else Vector2.ZERO
 	if buff == Tuning.Buff.REVERSE:   # 거꾸로: 가려는 반대쪽으로
 		target = -target
 	var slippery := Terrain.is_ice(terrain) or buff == Tuning.Buff.BANANA

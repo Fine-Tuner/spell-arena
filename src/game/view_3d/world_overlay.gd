@@ -13,6 +13,16 @@ const SHEETS := {
 	"pickup_burst": [preload("res://assets/fx/pickup_burst.png"), 42, 30, 112, 108, 7, Vector2(56, 94)],
 	"confused": [preload("res://assets/fx/confused.png"), 72, 30, 60, 78, 10, Vector2(30, 70)],
 	"cursed": [preload("res://assets/fx/cursed.png"), 72, 30, 64, 84, 10, Vector2(32, 76)],
+	# M16 신비 상자 2탄·웃긴 증강
+	"sleep": [preload("res://assets/fx/sleep.png"), 72, 30, 60, 82, 10, Vector2(26, 74)],
+	"charmed": [preload("res://assets/fx/charmed.png"), 72, 30, 60, 76, 10, Vector2(30, 68)],
+	"frozen": [preload("res://assets/fx/frozen.png"), 60, 30, 72, 64, 8, Vector2(36, 54)],
+	"ghost": [preload("res://assets/fx/ghost.png"), 72, 30, 96, 100, 9, Vector2(48, 90)],
+	"tornado": [preload("res://assets/fx/tornado.png"), 60, 30, 196, 168, 8, Vector2(98, 152)],
+	"confetti": [preload("res://assets/fx/confetti.png"), 103, 30, 200, 140, 9, Vector2(100, 126)],
+	"pet_frog": [preload("res://assets/fx/pet_frog.png"), 78, 30, 112, 88, 8, Vector2(56, 80)],
+	"exclaim": [preload("res://assets/fx/exclaim.png"), 43, 30, 84, 104, 8, Vector2(42, 92)],
+	"fart_poof": [preload("res://assets/fx/fart_poof.png"), 49, 30, 112, 92, 7, Vector2(56, 80)],
 }
 var _clock := 0.0
 
@@ -137,6 +147,20 @@ func _draw_status(id: int, p: Dictionary) -> void:
 			_draw_sheet_frame("confused", int(_clock * 30.0) % 72, head + Vector2(0, -4), Color.WHITE)
 		Tuning.Buff.BLOAT:
 			_draw_sheet_frame("cursed", int(_clock * 30.0) % 72, head + Vector2(0, -2), Color.WHITE)
+		Tuning.Buff.SLEEP:
+			_draw_sheet_frame("sleep", int(_clock * 30.0) % 72, head + Vector2(4, 2), Color.WHITE)
+		Tuning.Buff.CHARM:
+			_draw_sheet_frame("charmed", int(_clock * 30.0) % 72, head + Vector2(0, 2), Color.WHITE)
+		Tuning.Buff.SNEEZE:   # 에… 에… (머리 위 느낌표가 들썩)
+			_draw_sheet_frame("exclaim", mini(int(_clock * 30.0) % 60, 42), head + Vector2(0, 4), Color(1, 1, 0.6))
+		Tuning.Buff.GHOST:   # 유령이 됐다 (3D 몸은 숨기고 유령 그림)
+			_draw_sheet_frame("ghost", int(_clock * 30.0) % 72, view.project_on_grid(p["pos"], 0.0) + Vector2(0, 2), Color(1, 1, 1, 0.85))
+		Tuning.Buff.MAGNET:   # 자석: 끌어당기는 고리가 안쪽으로 줄어든다
+			for k in 3:
+				var ph := fmod(_clock * 1.5 + k / 3.0, 1.0)
+				_ground_ring(p["pos"], lerpf(60.0, 10.0, ph), Color(1, 0.3, 0.3, 0.6 * ph), 1.0)
+		Tuning.Buff.JELLY:
+			_ground_ring(p["pos"], 12.0 + sin(_clock * 12.0) * 2.0, Color(0.6, 1, 0.4, 0.8), 2.0)
 		Tuning.Buff.BOMB:
 			var left := float(p.get("bt", 0.0))
 			var n := ceili(left)
@@ -145,6 +169,8 @@ func _draw_status(id: int, p: Dictionary) -> void:
 			draw_set_transform(head + Vector2(0, -40), 0.0, Vector2.ONE * pulse)
 			_centered_text(Look.FONT_BOLD, 22, str(n), Vector2.ZERO, col, 1.0)
 			draw_set_transform(Vector2.ZERO)
+	if float(p.get("fz", 0.0)) > 0.0:   # 얼음땡: 몸이 얼어붙음
+		_draw_sheet_frame("frozen", int(_clock * 30.0) % 60, view.project_on_grid(p["pos"], 0.0) + Vector2(0, 2), Color.WHITE)
 
 
 ## 떨어진 신비 상자 위에 무지개 "?" (뭐가 들었는지 모른다)
@@ -159,8 +185,17 @@ func _draw_crate_marks() -> void:
 		_centered_text(Look.FONT_BOLD, 22, "?", at, col, 1.0)
 
 
-## 맵 기믹 예고: 독개구리 조준선, 빙판 바람 줄기, 술래 시선
+## 맵 기믹 예고: 독개구리 조준선, 빙판 바람 줄기, 술래 시선 (+ 회오리·바나나 껍질·개구리 친구)
 func _draw_hazards() -> void:
+	for b: Dictionary in _frame.get("bn", {}).values():   # 바나나 껍질 (노란 초승달 + 갈색 꼭지)
+		var c := view.project_on_grid(b["pos"], 0.05)
+		draw_arc(c + Vector2(0, -2), 5.0, 0.3, PI - 0.3, 8, Color("#ffe066"), 2.0)
+		draw_rect(Rect2(c + Vector2(-1, -4), Vector2(2, 2)), Color("#8a5a33"))
+	for t: Dictionary in _frame.get("tn", {}).values():
+		_ground_ring(t["pos"], Tuning.TORNADO_PULL_RANGE, Color(0.85, 0.85, 1.0, 0.25 + 0.1 * sin(_clock * 8.0)), 1.0)
+		_draw_sheet_frame("tornado", int(_clock * 30.0) % 60, view.project_on_grid(t["pos"], 0.0) + Vector2(0, 4), Color(1, 1, 1, 0.95))
+	for pe: Dictionary in _frame.get("pe", {}).values():
+		_draw_sheet_frame("pet_frog", int(_clock * 30.0) % 78, view.project_on_grid(pe["pos"], 0.0) + Vector2(0, 6), Color.WHITE)
 	# 독개구리: 볼이 부푸는 동안 노리는 곳까지 초록 점선 + 과녁
 	for f: Array in _frame.get("fg", []):
 		var charge := float(f[1])

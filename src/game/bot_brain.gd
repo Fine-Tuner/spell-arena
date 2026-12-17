@@ -141,6 +141,16 @@ func _choose_move(frame: Dictionary, my_id: int, pos: Vector2, enemy_id: int, dt
 		if _dodge_rolls[key]:
 			move += (out.normalized() if out.length() > 0.5 else Vector2.from_angle(_rng.randf() * TAU)) * 2.5
 
+	# 회오리는 멀리 피한다 / 바나나 껍질은 돌아간다
+	for t: Dictionary in frame.get("tn", {}).values():
+		var away := pos - (t["pos"] as Vector2)
+		if away.length() < 75.0:
+			move += away.normalized() * 1.8
+	for b: Dictionary in frame.get("bn", {}).values():
+		var away2 := pos - (b["pos"] as Vector2)
+		if away2.length() < 22.0 and away2.length() > 0.1:
+			move += away2.normalized() * 0.8
+
 	# 날아오는 투사체 피하기: 진행 방향의 수직으로 비켜선다
 	for proj_id: int in frame.get("j", {}):
 		var proj: Dictionary = frame["j"][proj_id]

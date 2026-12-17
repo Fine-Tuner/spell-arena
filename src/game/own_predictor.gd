@@ -58,6 +58,7 @@ func _copy_motion_state(entry: Dictionary) -> void:
 	_ghost.buff_time = entry.get("bt", 0.0)
 	_ghost.speed_override = entry.get("ms", 1.0)
 	_ghost.wind = entry.get("wd", Vector2.ZERO)
+	_ghost.frozen_time = entry.get("fz", 0.0)
 
 
 ## 호스트 스냅샷(가장 최신, 보간 전)의 내 항목으로 보정

@@ -56,10 +56,15 @@ static func font_for(size: int) -> Font:
 ## 보급 강화 색 (빛·알림, Tuning.Buff 순서): 초인 빨강, 신속 초록, 보호막 파랑, 분신 보라, 비대 독보라,
 ## 꼬마 분홍, 거꾸로 노랑, 바나나 노랑, 폭탄 주황, 꽝 회색
 const BUFF_COLORS := [Color.WHITE, Color("#ff5a5a"), Color("#59ffb0"), Color("#59c8ff"), Color("#9b6bff"),
-	Color("#b04dff"), Color("#ff9ad5"), Color("#ffe14d"), Color("#ffe066"), Color("#ff8a2a"), Color("#9a96a8")]
+	Color("#b04dff"), Color("#ff9ad5"), Color("#ffe14d"), Color("#ffe066"), Color("#ff8a2a"), Color("#9a96a8"),
+	# 2탄: 수면 연보라, 묘약 분홍, 자석 빨강, 로켓 주황, 자리 바꾸기 하늘, 유령 흰빛, 젤리 연두, 회오리 회색, 얼음 하늘, 폭죽 분홍, 황금 금색, 재채기 노랑
+	Color("#a8a0ff"), Color("#ff6ab0"), Color("#ff4d4d"), Color("#ff9a3c"), Color("#7dd8ff"), Color("#e8f0ff"),
+	Color("#9dff6a"), Color("#c9c4d6"), Color("#9fe6ff"), Color("#ff7ad9"), Color("#ffcf3d"), Color("#fff07a")]
 ## 상자를 먹은 사람에게 보여 줄 한 줄 설명
 const BUFF_ANNOUNCE := ["", "크게, 세게!", "빠르게!", "3초 반사막!", "분신술! 같이 쏴요", "앗, 몸이 커졌다...",
-	"작아졌다! 잘 날아가요", "조작이 거꾸로!", "미끌미끌~", "폭탄! 다른 사람에게 닿아서 넘기세요", "꽝! 아무것도 없다"]
+	"작아졌다! 잘 날아가요", "조작이 거꾸로!", "미끌미끌~", "폭탄! 다른 사람에게 닿아서 넘기세요", "꽝! 아무것도 없다",
+	"졸려... 쿨쿨 (맞으면 깸)", "어머, 저 사람에게 끌려가요~", "다 끌어당긴다!", "엉덩이에 불이! 슝슝!", "누군가와 자리가 바뀌었다!",
+	"유령이 됐다! 공격이 통과해요", "말랑말랑, 닿으면 띠용!", "회오리야 가라!", "다들 얼음!", "빵빠레! 다 날아가라~", "부자 됐다!", "에... 에... 에...!"]
 const NEUTRAL_CRATE := Color("#ffd84d")   ## 신비 상자는 열기 전엔 다 같은 색
 
 ## 카드 등급 색: 실버·골드·프리즘(무지개). 스킬 카드는 하늘색
@@ -190,6 +195,61 @@ static func draw_aug_icon(ci: CanvasItem, aug: int, center: Vector2, size: float
 			for i in 4:
 				ci.draw_circle(center + Vector2.from_angle(TAU * i / 4.0 + PI / 4) * s * 0.3, s * 0.27, Color("#5ddf6a"))
 			ci.draw_line(center, center + Vector2(s * 0.2, s * 0.8), Color("#3a8a3a"), 1.5)
+		Tuning.Aug.DOPPEL:
+			for i in 3:
+				ci.draw_circle(center + Vector2((i - 1) * s * 0.45, -s * 0.1), s * 0.22, Color("#9b6bff", 0.5 + i * 0.25))
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.15, s * 0.1), Vector2(s * 0.3, s * 0.45)), Color("#9b6bff"))
+		Tuning.Aug.FART:
+			for i in 3:
+				ci.draw_circle(center + Vector2(-s * 0.3 + i * s * 0.25, s * 0.2 - i * s * 0.15), s * (0.25 + i * 0.05), Color("#9dff6a", 0.75))
+			draw_spell_icon(ci, Tuning.Spell.BLINK, center + Vector2(s * 0.35, -s * 0.35), size * 0.45)
+		Tuning.Aug.BANANA_DROP:
+			ci.draw_arc(center + Vector2(0, -s * 0.2), s * 0.6, 0.3, PI - 0.3, 10, Color("#ffe066"), 3.0)
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.08, -s * 0.25), Vector2(s * 0.16, s * 0.2)), Color("#8a5a33"))
+		Tuning.Aug.REVENGE:
+			ci.draw_circle(center + Vector2(0, -s * 0.15), s * 0.42, Color("#e8f0ff"))
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.42, -s * 0.15), Vector2(s * 0.84, s * 0.6)), Color("#e8f0ff"))
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.2, -s * 0.2), Vector2(s * 0.12, s * 0.15)), Color("#1a1420"))
+			ci.draw_rect(Rect2(center + Vector2(s * 0.08, -s * 0.2), Vector2(s * 0.12, s * 0.15)), Color("#1a1420"))
+		Tuning.Aug.CURVE_FB:
+			ci.draw_arc(center + Vector2(s * 0.1, s * 0.5), s * 0.7, -PI * 0.9, -PI * 0.4, 10, Color(SPELL_COLORS[Tuning.Spell.FIREBALL], 0.7), 2.0)
+			ci.draw_circle(center + Vector2(s * 0.4, -s * 0.15), s * 0.25, SPELL_COLORS[Tuning.Spell.FIREBALL])
+		Tuning.Aug.HEX:
+			ci.draw_arc(center, s * 0.5, 0, TAU * 0.8, 14, Color("#b04dff"), 2.0)
+			ci.draw_line(center + Vector2(0, -s * 0.15), center + Vector2(0, s * 0.15), Color("#b04dff"), 2.0)
+			ci.draw_rect(Rect2(center + Vector2(-1, s * 0.3), Vector2(2, 2)), Color("#b04dff"))
+		Tuning.Aug.COIN_RAIN:
+			for i in 3:
+				ci.draw_circle(center + Vector2(-s * 0.4 + i * s * 0.4, -s * 0.3 + (i % 2) * s * 0.45), s * 0.22, Color("#ffcf3d"))
+		Tuning.Aug.TRAMPOLINE:
+			ci.draw_line(center + Vector2(-s * 0.7, s * 0.3), center + Vector2(s * 0.7, s * 0.3), Color("#7dd8ff"), 2.0)
+			ci.draw_line(center + Vector2(-s * 0.6, s * 0.3), center + Vector2(-s * 0.6, s * 0.7), Color("#8a8098"), 1.5)
+			ci.draw_line(center + Vector2(s * 0.6, s * 0.3), center + Vector2(s * 0.6, s * 0.7), Color("#8a8098"), 1.5)
+			ci.draw_circle(center + Vector2(0, -s * 0.35), s * 0.22, Color.WHITE)
+		Tuning.Aug.SNOWBALL:
+			ci.draw_circle(center + Vector2(-s * 0.45, s * 0.2), s * 0.12, SPELL_COLORS[Tuning.Spell.FIREBALL])
+			ci.draw_circle(center + Vector2(-s * 0.05, 0), s * 0.22, SPELL_COLORS[Tuning.Spell.FIREBALL])
+			ci.draw_circle(center + Vector2(s * 0.4, -s * 0.2), s * 0.35, SPELL_COLORS[Tuning.Spell.FIREBALL])
+		Tuning.Aug.BALLOON:
+			ci.draw_circle(center + Vector2(0, -s * 0.2), s * 0.45, Color("#ff6ab0"))
+			ci.draw_line(center + Vector2(0, s * 0.25), center + Vector2(s * 0.1, s * 0.8), Color.WHITE, 1.0)
+		Tuning.Aug.STOMP:
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.35, -s * 0.5), Vector2(s * 0.4, s * 0.6)), Color("#c9813f"))
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.35, s * 0.05), Vector2(s * 0.7, s * 0.25)), Color("#c9813f"))
+			ci.draw_arc(center + Vector2(0, s * 0.45), s * 0.7, PI * 1.1, PI * 1.9, 10, Color(1, 1, 1, 0.6), 1.0)
+		Tuning.Aug.MIRROR:
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.35, -s * 0.55), Vector2(s * 0.7, s * 1.1)), Color("#9fe6ff"))
+			ci.draw_line(center + Vector2(-s * 0.2, -s * 0.3), center + Vector2(s * 0.1, -s * 0.5), Color.WHITE, 1.5)
+		Tuning.Aug.SANTA:
+			ci.draw_colored_polygon(PackedVector2Array([center + Vector2(-s * 0.5, s * 0.1), center + Vector2(s * 0.5, s * 0.1), center + Vector2(s * 0.2, -s * 0.7)]), Color("#e33b3b"))
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.55, s * 0.05), Vector2(s * 1.1, s * 0.2)), Color.WHITE)
+			ci.draw_circle(center + Vector2(s * 0.25, -s * 0.7), s * 0.12, Color.WHITE)
+		Tuning.Aug.FROG_PAL:
+			ci.draw_circle(center + Vector2(0, s * 0.15), s * 0.5, Color("#5fbf3a"))
+			ci.draw_circle(center + Vector2(-s * 0.25, -s * 0.25), s * 0.17, Color.WHITE)
+			ci.draw_circle(center + Vector2(s * 0.25, -s * 0.25), s * 0.17, Color.WHITE)
+			ci.draw_rect(Rect2(center + Vector2(-s * 0.28, -s * 0.28), Vector2(2, 2)), Color.BLACK)
+			ci.draw_rect(Rect2(center + Vector2(s * 0.22, -s * 0.28), Vector2(2, 2)), Color.BLACK)
 		_:
 			ci.draw_circle(center, s * 0.5, c)
 

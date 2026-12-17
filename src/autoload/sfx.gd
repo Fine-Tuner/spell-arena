@@ -156,5 +156,29 @@ func on_event(ev: Dictionary, me: int) -> void:
 			play("wind", 0.0)
 		"rl_turn":
 			play("beep", -2.0, 0.6)
+		"confetti":
+			play("fanfare", -2.0, 1.2)
+		"fart":
+			play("dud", 0.0, 0.6)
+		"swap":
+			play("blink", 0.0, 0.8)
+		"freeze":
+			play("reflect", 0.0, 0.6)
+		"rocket":
+			play("fireball", vol, 0.7)
+		"boing":
+			play("pickup", -3.0, 0.7)
+		"wake", "slip", "hex":
+			play("beep", -4.0, 1.4)
+		"revenge":
+			play("crit", -2.0, 0.8)
+		"trampoline":
+			play("pickup", -1.0, 0.6)
+		"sneeze":
+			play("nova", 0.0, 1.3)
+		"tornado_fling":
+			play("wind", -4.0, 1.4)
+		"santa", "doppel":
+			play("prism", -4.0)
 		"rl_shot":
 			play("gunshot", 0.0 if mine else -3.0)

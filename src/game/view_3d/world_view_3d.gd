@@ -337,6 +337,9 @@ func play_event(ev: Dictionary) -> void:
 				_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.0, "color": Color("#c9c4d6"), "text": "꽝!"})
 				return
 			_overlay.add_sheet("pickup_burst", ev["pos"], 0.0, pc.lightened(0.3))
+			if int(ev["kind"]) == Tuning.Buff.GOLD:
+				_fx.burst(to3d(ev["pos"], 0.6), Color("#ffcf3d"), 30, 5.0, 0.8, Vector3.UP, 50.0, -8.0, 1.3)
+				_overlay.add_effect({"kind": "text", "pos": ev["pos"] + Vector2(0, -10), "life": 1.4, "color": Color("#ffcf3d"), "text": "+%dG" % Tuning.GOLD_BOX})
 			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.1, "color": pc.lightened(0.2), "text": Tuning.BUFF_NAMES[int(ev["kind"])] + "!"})
 			_fx.flash(to3d(ev["pos"], 0.7), pc, 1.4, 0.14)
 			_fx.burst(to3d(ev["pos"], 0.6), pc, 30, 4.0, 0.6, Vector3.UP, 180.0, -3.0, 1.2)
@@ -351,6 +354,62 @@ func play_event(ev: Dictionary) -> void:
 			shake(3.0)
 		"clone_pop":
 			_overlay.add_sheet("clone_poof", ev["pos"], 0.0)
+		# ── M16 신비 상자 2탄·웃긴 증강 ──
+		"confetti":
+			_overlay.add_sheet("confetti", ev["pos"], 0.0)
+			_fx.burst(to3d(ev["pos"], 0.5), Color("#ff7ad9"), 30, 5.0, 0.9, Vector3.UP, 70.0, -4.0, 1.2)
+			_fx.burst(to3d(ev["pos"], 0.5), Color("#7dd8ff"), 30, 5.0, 0.9, Vector3.UP, 70.0, -4.0, 1.2)
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.2, "color": Color("#ff7ad9"), "text": "빵빠레~!"})
+		"fart":
+			_overlay.add_sheet("fart_poof", ev["pos"], 0.0)
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.1, "color": Color("#9dff6a"), "text": "뿡!"})
+		"swap":
+			for k: String in ["pa", "pb"]:
+				_fx.light_pillar(to3d(ev[k]), Color("#7dd8ff"), 3.0, 0.35)
+				_fx.burst(to3d(ev[k], 0.6), Color("#7dd8ff"), 20, 3.0, 0.4)
+				_overlay.add_effect({"kind": "text", "pos": ev[k], "life": 1.0, "color": Color("#7dd8ff"), "text": "슝?!"})
+			shake(2.0)
+		"freeze":
+			for fid: int in _models:
+				if fid != int(ev["id"]):
+					var fm: WizardModel = _models[fid]
+					_fx.burst(fm.position + Vector3(0, 0.6, 0), Color("#9fe6ff"), 16, 2.5, 0.5)
+			_overlay.add_effect({"kind": "shock", "pos": Tuning.ARENA_CENTER, "life": 0.6, "color": Color("#9fe6ff"), "size": 160.0})
+		"rocket":
+			var rd: Vector2 = ev["dir"]
+			_fx.burst(to3d(ev["pos"], 0.4), Color("#ff9a3c"), 18, 4.0, 0.4, Vector3(-rd.x, 0.2, -rd.y), 25.0, 0.0, 1.2)
+			_fx.flash(to3d(ev["pos"], 0.4), Color("#ffcf5c"), 1.0, 0.08)
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 0.6, "color": Color("#ff9a3c"), "text": "슝!"})
+		"boing":
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.3, "color": Color("#9dff6a"), "size": 18.0})
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 0.8, "color": Color("#9dff6a"), "text": "띠용!"})
+		"wake":
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 0.9, "color": Color("#a8a0ff"), "text": "깜짝!"})
+		"slip":
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 0.9, "color": Color("#ffe066"), "text": "미끌!"})
+		"hex":
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 0.9, "color": Color("#b04dff"), "text": "저주!"})
+		"revenge":
+			_overlay.add_effect({"kind": "tracer", "from": ev["from"], "to": ev["to"], "life": 0.35, "color": Color.WHITE})
+			_overlay.add_sheet("clone_poof", ev["to"], 0.0, Color(0.9, 0.95, 1.0))
+			_overlay.add_effect({"kind": "text", "pos": ev["to"], "life": 1.2, "color": Color("#e8f0ff"), "text": "복수다!"})
+		"trampoline":
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.4, "color": Color("#7dd8ff"), "size": 22.0})
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.0, "color": Color("#7dd8ff"), "text": "띠요옹~"})
+		"doppel":
+			_overlay.add_sheet("clone_poof", ev["pos"], 0.0)
+		"santa":
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.4, "color": Color("#ff6a6a"), "text": "산타 선물!"})
+		"tornado_fling":
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 0.9, "color": Color("#c9c4d6"), "text": "휘이잉~"})
+		"tornado_end":
+			_fx.burst(to3d(ev["pos"], 0.3), Color("#c9b79a"), 20, 3.0, 0.7, Vector3.UP, 70.0, -4.0, 1.3)
+		"sneeze":
+			var sd: Vector2 = ev["dir"]
+			_fx.burst(to3d(ev["pos"], 0.9), Color("#f0f6ff"), 40, 9.0, 0.5, Vector3(sd.x, 0.1, sd.y), 40.0, -2.0, 1.4)
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.2, "color": Color("#fff07a"), "text": "에취!!"})
+			shake(3.0)
+
 		"bomb_pass":
 			_fx.burst(to3d(ev["pos"], 1.2), Look.BUFF_COLORS[Tuning.Buff.BOMB], 16, 3.0, 0.35)
 			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.3, "color": Color("#ff8a2a"), "size": 16.0})
@@ -446,6 +505,10 @@ func _sync_players(players: Dictionary, roster: Dictionary, delta: float) -> voi
 		var buff := int(entry.get("bf", Tuning.Buff.NONE))
 		var target_scale := MODEL_SCALE * float((Tuning.BUFF_BODY.get(buff, [1.0]) as Array)[0])
 		model.scale = model.scale.lerp(Vector3.ONE * target_scale, 1.0 - exp(-delta * 10.0))
+		if buff == Tuning.Buff.JELLY:   # 젤리 몸: 말랑말랑 출렁
+			var w := sin(Time.get_ticks_msec() / 1000.0 * 14.0) * 0.12
+			model.scale = Vector3(target_scale * (1.0 - w * 0.5), target_scale * (1.0 + w), target_scale * (1.0 - w * 0.5))
+		model.visible = buff != Tuning.Buff.GHOST   # 유령: 3D 몸은 숨기고 오버레이에서 유령 그림
 		if buff == Tuning.Buff.HASTE and (flags & PlayerState.FLAG_MOVING) != 0 and randf() < delta * 30.0:
 			_fx.burst(model.position + Vector3(0, 0.1, 0), Look.BUFF_COLORS[Tuning.Buff.HASTE], 2, 0.4, 0.35, Vector3.UP, 40.0, 0.0, 0.8)
 		if buff == Tuning.Buff.BLOAT and randf() < delta * 10.0:   # 비대 저주: 보라 기운
@@ -476,6 +539,9 @@ func _sync_projectiles(projectiles: Dictionary) -> void:
 			_projectiles_root.add_child(node)
 			_projectile_nodes[id] = node
 		node.position = to3d(j["pos"], 0.55)
+		if not node.has_meta("r0"):
+			node.set_meta("r0", float(j.get("r", 4.0)))
+		node.scale = Vector3.ONE * clampf(float(j.get("r", 4.0)) / maxf(float(node.get_meta("r0")), 0.1), 1.0, 3.0)   # 눈덩이 화염구는 커진다
 	for id: int in _projectile_nodes.keys():
 		if not projectiles.has(id):
 			_projectile_nodes[id].queue_free()
