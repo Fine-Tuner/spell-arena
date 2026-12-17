@@ -1467,3 +1467,158 @@ func test_hex_and_coin_rain() -> void:
 	sim._hit(_player(sim, 2), 1, Vector2.RIGHT, 5.0, 100.0, Tuning.Spell.FIREBALL)
 	t.check(_player(sim, 2).buff == Tuning.Buff.REVERSE, "치명타 → 조작 반대")
 	t.check(a.gold == g + 1, "맞히면 1골드")
+
+
+# ─────────────────────────── M17 유별난 증강 · 새 맵 ───────────────────────────
+
+func test_split_and_ice_fireball() -> void:
+	var sim := _box_sim()
+	var a := _player(sim, 1)
+	var b := _player(sim, 2)
+	b.position = a.position + Vector2(50, 0)
+	a.augments[Tuning.Aug.SPLIT_FB] = true
+	a.augments[Tuning.Aug.ICE_FB] = true
+	_fire(sim, 1, b.position)
+	var split := false
+	for i in 60:
+		sim.step(DT)
+		if sim.projectiles.filter(func(p: Projectile) -> bool: return p.child).size() == 4:
+			split = true
+			break
+	t.check(split, "맞으면 작은 화염구 4개로 쪼개진다")
+	t.check(b.frozen_time > 0.0, "얼음 화염구: 맞은 사람이 언다")
+
+
+func test_boomerang_returns() -> void:
+	var sim := _box_sim()
+	var a := _player(sim, 1)
+	_player(sim, 2).position = Tuning.ARENA_CENTER + Vector2(0, -140)
+	a.augments[Tuning.Aug.BOOMERANG] = true
+	_fire(sim, 1, a.position + Vector2(100, 0))
+	sim.step(DT)
+	var life := sim.projectiles[0].life
+	_run(sim, life + 0.1)
+	t.check(not sim.projectiles.is_empty() and sim.projectiles[0].returned and sim.projectiles[0].velocity.x < 0.0, "끝까지 가면 되돌아온다")
+
+
+func test_blackhole_and_swap_shot() -> void:
+	var sim := _box_sim()
+	var a := _player(sim, 1)
+	var b := _player(sim, 2)
+	a.augments[Tuning.Aug.BLACKHOLE] = true
+	a.augments[Tuning.Aug.SWAP_SHOT] = true
+	var proj := Projectile.new()
+	proj.owner = 1
+	proj.kind = Tuning.Spell.HOMING
+	proj.position = b.position
+	var pa := a.position
+	var pb := b.position
+	sim._on_projectile_hit(proj, b)
+	t.check(sim.vortices.size() == 1, "맞은 자리에 블랙홀")
+	t.check(a.position == pb and b.position == pa, "위치 교환")
+
+
+func test_mine_and_phase_walk() -> void:
+	var sim := _box_sim()
+	var a := _player(sim, 1)
+	var b := _player(sim, 2)
+	a.augments[Tuning.Aug.MINE] = true
+	a.augments[Tuning.Aug.PHASE_WALK] = true
+	var start := a.position
+	var input := _input(sim, 1)
+	input.cast_spell = Tuning.Spell.BLINK
+	input.cast_aim = a.position + Vector2(60, 0)
+	input.cast_seq = 1
+	sim.step(DT)
+	t.check(sim.mines.size() == 1 and a.phase_time > 0.0, "지뢰를 놓고 유령 걸음")
+	sim._hit(a, 2, Vector2.RIGHT, 10.0, 200.0, Tuning.Spell.FIREBALL)
+	t.check(a.knock_velocity == Vector2.ZERO, "유령 걸음 중엔 안 맞는다")
+	_run(sim, Tuning.MINE_ARM + 0.1)
+	b.position = start
+	sim.take_events()
+	sim.step(DT)
+	t.check(sim.take_events().any(func(e: Dictionary) -> bool: return e["type"] == "mine"), "밟으면 지뢰가 터진다")
+
+
+func test_rewind_saves_once() -> void:
+	var sim := _box_sim()
+	var a := _player(sim, 1)
+	a.augments[Tuning.Aug.REWIND] = true
+	var safe := a.position
+	_run(sim, 2.2)
+	a.position = Tuning.ARENA_CENTER + Vector2(sim.arena_radius + 8.0, 0)
+	sim.step(DT)
+	t.check(a.rewind_used and a.position.distance_to(safe) < 5.0, "용암에 빠지면 2초 전 자리로")
+
+
+func test_crit_reset_and_gambler() -> void:
+	var sim := _box_sim()
+	sim.crit_chance = 1.0
+	var a := _player(sim, 1)
+	a.augments[Tuning.Aug.CRIT_RESET] = true
+	a.augments[Tuning.Aug.GAMBLER] = true
+	a.cooldowns[Tuning.Spell.FIREBALL] = 1.0
+	sim.take_events()
+	sim._hit(_player(sim, 2), 1, Vector2.RIGHT, 5.0, 100.0, Tuning.Spell.FIREBALL)
+	var ev := sim.take_events()
+	t.check(a.cooldowns.is_empty(), "치명타로 쿨다운 초기화")
+	t.check(ev.any(func(e: Dictionary) -> bool: return e["type"] == "gamble"), "도박사 판정")
+
+
+func test_double_box_bonus() -> void:
+	var sim := _box_sim()
+	var a := _player(sim, 1)
+	a.augments[Tuning.Aug.DOUBLE_BOX] = true
+	sim.take_events()
+	sim._give_buff(a, Tuning.Buff.HASTE)
+	t.check(sim.take_events().any(func(e: Dictionary) -> bool: return e["type"] == "bonus_box"), "덤 효과")
+
+
+func test_earthquake_and_last_will() -> void:
+	var sim := _box_sim()
+	var a := _player(sim, 1)
+	var b := _player(sim, 2)
+	a.augments[Tuning.Aug.EARTHQUAKE] = true
+	sim.fight_time = Tuning.EARTHQUAKE_AT
+	sim.step(DT)
+	t.check(a.quake_done and b.knock_velocity.length() > 50.0, "지진: 다른 사람이 흔들린다")
+	b.knock_velocity = Vector2.ZERO
+	b.position = a.position + Vector2(30, 0)
+	a.augments[Tuning.Aug.LAST_WILL] = true
+	a.hp = 0.0
+	sim.step(DT)
+	t.check(b.knock_velocity.length() > 50.0, "자폭: 탈락한 자리가 터진다")
+
+
+func test_new_maps_rules() -> void:
+	# 도넛: 가운데 구멍은 용암
+	var sim := _arena_sim(Tuning.Arena.DONUT)
+	var a := _player(sim, 1)
+	a.position = Tuning.ARENA_CENTER
+	sim.step(DT)
+	t.check(a.in_lava, "도넛 가운데는 용암")
+	# 돌기둥: 몸이 기둥 안으로 못 들어가고, 투사체가 막힌다
+	sim = _arena_sim(Tuning.Arena.PILLARS)
+	t.check(sim.terrain["pools"].size() >= 2, "기둥이 있다")
+	var pl: Vector3 = sim.terrain["pools"][0]
+	var p2 := _player(sim, 2)
+	p2.position = Vector2(pl.x, pl.y)
+	sim.step(DT)
+	t.check(p2.position.distance_to(Vector2(pl.x, pl.y)) >= pl.z, "기둥 밖으로 밀려난다")
+	# 통통 버섯: 밟으면 튕긴다
+	sim = _arena_sim(Tuning.Arena.BOUNCY)
+	var m: Vector3 = sim.terrain["pools"][0]
+	var p1 := _player(sim, 1)
+	p1.position = Vector2(m.x, m.y)
+	sim.step(DT)
+	t.check(p1.knock_velocity.length() > 100.0, "버섯을 밟으면 띠용")
+	# 회전목마: 옆으로 흘러간다
+	sim = _arena_sim(Tuning.Arena.CAROUSEL)
+	var c := _player(sim, 2)
+	c.position = Tuning.ARENA_CENTER + Vector2(100, 0)
+	sim.step(DT)
+	t.check(absf(c.wind.y) > 15.0, "회전목마: 옆으로 끌린다")
+	# 뇌우: 번개 예고가 생긴다
+	sim = _arena_sim(Tuning.Arena.STORM)
+	_run(sim, Tuning.STORM_FIRST + 0.1)
+	t.check(sim.meteors.any(func(mm: Dictionary) -> bool: return mm.get("b", false)), "뇌우: 번개 예고")

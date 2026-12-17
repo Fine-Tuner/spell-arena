@@ -85,7 +85,7 @@ func _ready() -> void:
 
 	if multiplayer.is_server():
 		_sim = Sim.new()
-		var forced := ["normal", "ice", "abyss", "slime", "redlight"].find(DevArgs.value("arena"))
+		var forced := ["normal", "ice", "abyss", "slime", "redlight", "bouncy", "carousel", "storm", "donut", "pillars"].find(DevArgs.value("arena"))
 		if forced >= 0:   # 개발용: 맵 고정 (대기실 포함)
 			_sim.forced_arena = forced
 			_sim._set_arena(forced)

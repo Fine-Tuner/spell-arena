@@ -4,16 +4,19 @@ class_name Tuning
 enum Spell { FIREBALL, LIGHTNING, HOMING, REFLECT, BLINK }
 enum Phase { WARMUP, COUNTDOWN, FIGHT, ROUND_END, SHOP, MATCH_END }
 ## 라운드마다 바뀌는 맵 (1라운드는 기본, 그다음부터 연달아 같은 맵이 안 나오게 무작위)
-enum Arena { NORMAL, ICE, ABYSS, SLIME, REDLIGHT }
+enum Arena { NORMAL, ICE, ABYSS, SLIME, REDLIGHT, BOUNCY, CAROUSEL, STORM, DONUT, PILLARS }
 ## 보급 상자 내용 (상자는 전부 "?" 신비 상자라 열어 보기 전엔 모른다)
 ##   좋음: 초인·신속·보호막·그림자 분신 / 나쁨·웃김: 비대·꼬마·거꾸로·바나나·폭탄(돌리기)·꽝
 enum Buff { NONE, GIANT, HASTE, SHIELD, CLONES, BLOAT, TINY, REVERSE, BANANA, BOMB, DUD,
 	SLEEP, CHARM, MAGNET, ROCKET, SWAP, GHOST, JELLY, TORNADO, FREEZE, CONFETTI, GOLD, SNEEZE }
 
 # ── 맵 변형 ──────────────────────────────────────────
-const ARENA_NAMES := ["용암 발판", "빙판", "낭떠러지", "독 늪", "무궁화 꽃이 피었습니다"]
+const ARENA_NAMES := ["용암 발판", "빙판", "낭떠러지", "독 늪", "무궁화 꽃이 피었습니다",
+	"통통 버섯밭", "회전목마", "뇌우", "도넛", "돌기둥 숲"]
 const ARENA_INTRO := ["", "빙판! 미끄럽고 가끔 강한 바람이 불어요", "낭떠러지! 떨어지면 바로 탈락",
-	"독 늪! 웅덩이는 끈적하고, 양옆 독개구리가 독을 뱉어요", "술래가 돌아보면 멈춰요! 걸으면 총에 맞아요 (스킬은 OK)"]
+	"독 늪! 웅덩이는 끈적하고, 양옆 독개구리가 독을 뱉어요", "술래가 돌아보면 멈춰요! 걸으면 총에 맞아요 (스킬은 OK)",
+	"버섯을 밟으면 띠용! 걷던 쪽으로 날아가요", "발판이 빙글빙글 돌아요! 옆으로 흘러가요",
+	"번개가 떨어져요! 노란 원을 피하세요", "가운데에 용암 구멍! 고리 위에서만 버텨요", "돌기둥 뒤에 숨으면 투사체를 막아 줘요"]
 const ICE_ACCEL := 240.0          ## 빙판: 걷는 속도가 이 가속도(단위/초²)로만 바뀐다 → 출발·멈춤·방향 전환이 미끄러짐
 const ICE_KNOCK_DAMPING := 1.0    ## 빙판: 넉백이 덜 줄어든다 (보통 2.2) → 같은 공격에 두 배 넘게 밀림
 const SLIME_POOLS := 3            ## 끈적이 웅덩이 수
@@ -51,6 +54,22 @@ const RL_SHOT_STUN := 0.7         ## 맞으면 이만큼 못 걷는다
 const RL_SHOT_KNOCK := 70.0
 const RL_SHOT_COOLDOWN := 1.1     ## 같은 사람을 다시 쏘기까지
 const RL_TAGGER := Vector2(478.0, 200.0)  ## 술래 자리 (아레나 오른쪽 바깥, 용암 위)
+
+# 새 맵 5종 (M17)
+const MUSHROOM_COUNT := 3         ## 통통 버섯밭: 버섯 수
+const MUSHROOM_RADIUS := Vector2(13.0, 17.0)
+const MUSHROOM_KNOCK := 230.0
+const MUSHROOM_COOLDOWN := 0.8
+const CAROUSEL_SPEED := 42.0      ## 회전목마: 가장자리에서 옆으로 흘러가는 속도 (가운데는 0)
+const STORM_FIRST := 3.0          ## 뇌우: 첫 번개까지
+const STORM_EVERY := 1.4
+const STORM_WARN := 0.9           ## 노란 예고 원 → 번개
+const STORM_BOLT_RADIUS := 22.0
+const STORM_BOLT_KNOCK := 200.0
+const STORM_BOLT_DAMAGE := 5.0
+const DONUT_HOLE := 40.0          ## 도넛: 가운데 용암 구멍 반지름 (아레나가 줄면 같은 비율로 작아진다)
+const PILLAR_COUNT := 4           ## 돌기둥 숲
+const PILLAR_RADIUS := Vector2(10.0, 13.0)
 
 # ── 보급 상자 ────────────────────────────────────────
 const SUPPLY_FIRST := 9.0         ## 전투 시작 후 첫 보급까지 (초)
@@ -308,6 +327,8 @@ enum Aug {
 	TRIPLE, FIRE_BLAST, PIERCE, CHAIN, TWIN_HOMING, BLINK_NOVA, SPIKE_SHIELD, VAMP, HEAVY, SWIFT,
 	CRIT_UP, TIME_WARP, FRENZY, LAVA_BOOTS, LAST_STAND, METEOR_CALL, ORBS, PHOENIX, GIANT_START, LUCKY,
 	DOPPEL, FART, BANANA_DROP, REVENGE, CURVE_FB, HEX, COIN_RAIN, TRAMPOLINE, SNOWBALL, BALLOON, STOMP, MIRROR, SANTA, FROG_PAL,
+	BLACKHOLE, SPLIT_FB, BOOMERANG, STORM_CLOUD, MINE, REWIND, KINGSLAYER, GAMBLER, BERSERK, PHASE_WALK, ICE_FB,
+	SHIELD_BURST, DOUBLE_BOX, BOX_MAGNET, UNDERDOG, BLOODLUST, CHAOS_STAFF, RECOIL, EARTHQUAKE, SWAP_SHOT, LAST_WILL, CRIT_RESET,
 }
 const OFFER_SIZE := 3
 const REROLL_COST := 2
@@ -354,7 +375,68 @@ const AUGMENTS := {
 	Aug.MIRROR: {"name": "거울 피부", "desc": "날아온 투사체를 25%\n확률로 저절로 튕겨낸다", "tier": 1, "needs": -1},
 	Aug.SANTA: {"name": "산타", "desc": "라운드가 시작되면\n내 앞에 신비 상자가 뚝", "tier": 0, "needs": -1},
 	Aug.FROG_PAL: {"name": "개구리 친구", "desc": "애완 개구리가 따라다니며\n4초마다 적에게 독을 뱉는다", "tier": 2, "needs": -1},
+	# ── M17 유별난 증강 ──
+	Aug.BLACKHOLE: {"name": "블랙홀 유도탄", "desc": "유도탄이 맞은 자리에\n2초 블랙홀 (주변을 빨아들임)", "tier": 1, "needs": Spell.HOMING},
+	Aug.SPLIT_FB: {"name": "분열 화염구", "desc": "화염구가 맞거나 끝나면\n작은 화염구 4개로 쪼개진다", "tier": 1, "needs": Spell.FIREBALL},
+	Aug.BOOMERANG: {"name": "부메랑 화염구", "desc": "화염구가 끝까지 가면\n나에게 되돌아온다 (또 맞힘)", "tier": 1, "needs": Spell.FIREBALL},
+	Aug.STORM_CLOUD: {"name": "먹구름", "desc": "5초마다 가까운 적에게\n하늘에서 번개가 꽝", "tier": 1, "needs": -1},
+	Aug.MINE: {"name": "지뢰 점멸", "desc": "점멸로 떠난 자리에 지뢰\n(밟으면 펑, 최대 2개)", "tier": 0, "needs": Spell.BLINK},
+	Aug.REWIND: {"name": "시간 되감기", "desc": "라운드마다 한 번, 용암에 빠지거나\n체력 20 이하면 2초 전 자리로", "tier": 2, "needs": -1},
+	Aug.KINGSLAYER: {"name": "1등 사냥꾼", "desc": "나보다 많이 이긴 1등을\n맞히면 넉백 +40%", "tier": 0, "needs": -1},
+	Aug.GAMBLER: {"name": "도박사", "desc": "맞힐 때마다 반반:\n넉백 ×1.8 대박 / ×0.6 쪽박", "tier": 0, "needs": -1},
+	Aug.BERSERK: {"name": "광전사", "desc": "체력이 낮을수록 쿨다운이\n빨리 찬다 (최대 -50%)", "tier": 1, "needs": -1},
+	Aug.PHASE_WALK: {"name": "유령 걸음", "desc": "점멸 뒤 0.7초 동안\n아무것도 안 닿는다", "tier": 1, "needs": Spell.BLINK},
+	Aug.ICE_FB: {"name": "얼음 화염구", "desc": "화염구에 맞은 사람이\n0.6초 얼어붙는다", "tier": 1, "needs": Spell.FIREBALL},
+	Aug.SHIELD_BURST: {"name": "반사막 폭발", "desc": "반사막이 끝나는 순간\n주변을 펑 밀쳐낸다", "tier": 0, "needs": Spell.REFLECT},
+	Aug.DOUBLE_BOX: {"name": "덤 상자", "desc": "상자를 열면 덤으로\n깜짝 효과가 하나 더", "tier": 1, "needs": -1},
+	Aug.BOX_MAGNET: {"name": "보물 사냥꾼", "desc": "상자가 나에게 끌려오고\n멀리서도 열린다", "tier": 0, "needs": -1},
+	Aug.UNDERDOG: {"name": "역전의 용사", "desc": "꼴찌일 때 넉백 +25%,\n이동 속도 +12%", "tier": 0, "needs": -1},
+	Aug.BLOODLUST: {"name": "피의 갈증", "desc": "이번 라운드에 처치할 때마다\n넉백 +20%씩 (쌓인다)", "tier": 1, "needs": -1},
+	Aug.CHAOS_STAFF: {"name": "변덕쟁이 지팡이", "desc": "스킬을 쓸 때마다 35%로\n조준한 곳에 운석이 떨어진다", "tier": 2, "needs": -1},
+	Aug.RECOIL: {"name": "반동 화염구", "desc": "화염구가 넉백 +30%,\n대신 나는 뒤로 살짝 튕긴다", "tier": 0, "needs": Spell.FIREBALL},
+	Aug.EARTHQUAKE: {"name": "지진", "desc": "라운드 15초에 한 번,\n나 빼고 모두 마구 흔들린다", "tier": 2, "needs": -1},
+	Aug.SWAP_SHOT: {"name": "위치 교환탄", "desc": "유도탄에 맞은 사람과\n자리를 바꾼다", "tier": 1, "needs": Spell.HOMING},
+	Aug.LAST_WILL: {"name": "자폭", "desc": "탈락하는 순간\n그 자리가 크게 폭발", "tier": 0, "needs": -1},
+	Aug.CRIT_RESET: {"name": "치명 연쇄", "desc": "치명타를 내면\n모든 스킬 쿨다운 초기화", "tier": 1, "needs": -1},
 }
+const BLACKHOLE_TIME := 2.0
+const BLACKHOLE_RANGE := 55.0
+const BLACKHOLE_PULL := 125.0
+const SPLIT_POWER := 0.5
+const SPLIT_LIFE := 0.6
+const STORM_INTERVAL := 5.0
+const STORM_RANGE := 160.0
+const STORM_KNOCK := 170.0
+const STORM_DAMAGE := 4.0
+const MINE_MAX := 2
+const MINE_LIFE := 12.0
+const MINE_ARM := 0.5             ## 놓고 이만큼은 안 터진다
+const MINE_RADIUS := 36.0
+const MINE_KNOCK := 220.0
+const MINE_DAMAGE := 5.0
+const REWIND_SECONDS := 2.0
+const REWIND_HP := 20.0
+const KINGSLAYER_KNOCK := 1.4
+const GAMBLER_WIN := 1.8
+const GAMBLER_LOSE := 0.6
+const BERSERK_MAX := 0.5          ## 체력 0에 가까울수록 쿨다운 최대 -50%
+const PHASE_TIME := 0.7
+const ICE_FB_TIME := 0.6
+const SHIELD_BURST_RADIUS := 40.0
+const SHIELD_BURST_KNOCK := 200.0
+const BOX_MAGNET_RANGE := 90.0
+const BOX_MAGNET_SPEED := 45.0
+const BOX_MAGNET_PICK := 2.5      ## 줍는 거리 배율
+const UNDERDOG_KNOCK := 1.25
+const UNDERDOG_SPEED := 1.12
+const BLOODLUST_STEP := 0.2
+const CHAOS_CHANCE := 0.35
+const RECOIL_KNOCK := 90.0
+const RECOIL_POWER := 1.3
+const EARTHQUAKE_AT := 15.0
+const EARTHQUAKE_KNOCK := 230.0
+const LAST_WILL_RADIUS := 50.0
+const LAST_WILL_KNOCK := 240.0
 const DOPPEL_TIME := 6.0
 const FART_RADIUS := 34.0
 const FART_KNOCK := 170.0

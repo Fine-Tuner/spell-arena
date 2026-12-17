@@ -35,6 +35,17 @@ const LOOKS := {
 	# 무궁화 꽃이 피었습니다: 모래 운동장
 	Tuning.Arena.REDLIGHT: [Color(0.86, 0.74, 0.54), Color(0.80, 0.68, 0.49), Color(0.60, 0.48, 0.33), Color(1.0, 0.45, 0.12),
 		[Color(0.30, 0.05, 0.05), Color(0.70, 0.14, 0.05), Color(0.98, 0.42, 0.08), Color(1.0, 0.82, 0.38)], Color("#ff7a2a")],
+	# M17 새 맵: 버섯밭(풀밭 초록 돌), 회전목마(분홍·하늘 타일), 뇌우(젖은 남색 돌 + 검푸른 물), 도넛(노릇한 도넛색), 돌기둥 숲(이끼 회색)
+	Tuning.Arena.BOUNCY: [Color(0.42, 0.58, 0.36), Color(0.36, 0.52, 0.31), Color(0.22, 0.34, 0.2), Color(1.0, 0.55, 0.8),
+		[Color(0.30, 0.05, 0.05), Color(0.70, 0.14, 0.05), Color(0.98, 0.42, 0.08), Color(1.0, 0.82, 0.38)], Color("#ff7ad9")],
+	Tuning.Arena.CAROUSEL: [Color(0.95, 0.72, 0.82), Color(0.68, 0.84, 0.95), Color(0.98, 0.95, 0.85), Color(1.0, 0.85, 0.3),
+		[Color(0.30, 0.05, 0.05), Color(0.70, 0.14, 0.05), Color(0.98, 0.42, 0.08), Color(1.0, 0.82, 0.38)], Color("#ffd84d")],
+	Tuning.Arena.STORM: [Color(0.30, 0.34, 0.44), Color(0.26, 0.30, 0.40), Color(0.15, 0.17, 0.24), Color(0.95, 0.95, 0.4),
+		[Color(0.03, 0.05, 0.12), Color(0.08, 0.14, 0.28), Color(0.2, 0.3, 0.5), Color(0.7, 0.8, 1.0)], Color("#fff07a")],
+	Tuning.Arena.DONUT: [Color(0.86, 0.62, 0.38), Color(0.80, 0.56, 0.33), Color(0.55, 0.33, 0.2), Color(1.0, 0.45, 0.12),
+		[Color(0.30, 0.05, 0.05), Color(0.70, 0.14, 0.05), Color(0.98, 0.42, 0.08), Color(1.0, 0.82, 0.38)], Color("#ff7a2a")],
+	Tuning.Arena.PILLARS: [Color(0.45, 0.47, 0.44), Color(0.39, 0.41, 0.38), Color(0.24, 0.27, 0.23), Color(1.0, 0.45, 0.12),
+		[Color(0.30, 0.05, 0.05), Color(0.70, 0.14, 0.05), Color(0.98, 0.42, 0.08), Color(1.0, 0.82, 0.38)], Color("#ff7a2a")],
 }
 
 
@@ -51,6 +62,10 @@ func _ready() -> void:
 	add_child(_lava)
 	_pools_root = Node3D.new()
 	add_child(_pools_root)
+	# 도넛 맵 가운데 구멍: 용암 바다와 같은 재질의 원판을 발판 위에 살짝 띄운다 (반지름 1 → set_state에서 크기)
+	_hole = MeshKit.add(self, MeshKit.cylinder(1.0, 1.0, 0.04, 40), Vector3(0, 0.02, 0), _lava_mat)
+	_hole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hole.visible = false
 
 	_floor_mat = ShaderMaterial.new()
 	_floor_mat.shader = FLOOR_SHADER
@@ -90,10 +105,27 @@ func set_kind(new_kind: int, pools: Array) -> void:
 		p.queue_free()
 	_pools.clear()
 	_pool_centers.clear()
+	if _hole:
+		_hole.visible = kind == Tuning.Arena.DONUT
 	for pool: Vector3 in pools:
 		var root := Node3D.new()
 		root.position = Vector3(pool.x, 0.012, pool.y)
 		_pools_root.add_child(root)
+		_pools.append(root)
+		_pool_centers.append(pool)
+		if kind == Tuning.Arena.BOUNCY:   # 통통 버섯: 하얀 기둥 + 점박이 분홍 갓 (밟으면 출렁)
+			MeshKit.add(root, MeshKit.cylinder(pool.z * 0.35, pool.z * 0.45, 0.35, 12), Vector3(0, 0.17, 0), MeshKit.toon_material(Color("#f2ead8")))
+			var cap := MeshKit.add(root, MeshKit.sphere(pool.z, 16), Vector3(0, 0.38, 0), MeshKit.toon_material(Color("#ff6aa8")))
+			cap.scale = Vector3(1.0, 0.45, 1.0)
+			for k in 5:
+				var a := TAU * k / 5.0
+				MeshKit.add(root, MeshKit.sphere(pool.z * 0.16, 8), Vector3(cos(a) * pool.z * 0.55, 0.52, sin(a) * pool.z * 0.55), MeshKit.toon_material(Color.WHITE, false))
+			root.name = "Mushroom"
+			continue
+		if kind == Tuning.Arena.PILLARS:   # 돌기둥: 높은 돌 원기둥 + 머리돌
+			MeshKit.add(root, MeshKit.cylinder(pool.z * 0.9, pool.z, 2.2, 12), Vector3(0, 1.1, 0), MeshKit.toon_material(Color("#7d8078")))
+			MeshKit.add(root, MeshKit.cylinder(pool.z * 1.12, pool.z * 1.12, 0.22, 12), Vector3(0, 2.25, 0), MeshKit.toon_material(Color("#5f625b")))
+			continue
 		var rim := MeshKit.add(root, MeshKit.cylinder(pool.z, pool.z, 0.02, 32), Vector3.ZERO, MeshKit.glow_material(Color("#2f6b1f")))
 		rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var goo := MeshKit.add(root, MeshKit.cylinder(pool.z * 0.88, pool.z * 0.88, 0.03, 32), Vector3(0, 0.006, 0), MeshKit.glow_material(Color("#7ddc3a")))
@@ -101,11 +133,20 @@ func set_kind(new_kind: int, pools: Array) -> void:
 		var tw := goo.create_tween().set_loops()
 		tw.tween_property(goo, "scale", Vector3(1.04, 1.0, 1.04), 0.6).set_trans(Tween.TRANS_SINE)
 		tw.tween_property(goo, "scale", Vector3(0.97, 1.0, 0.97), 0.6).set_trans(Tween.TRANS_SINE)
-		_pools.append(root)
-		_pool_centers.append(pool)
 
 
 var _platform_depth := 1.0
+var _hole: MeshInstance3D   ## 도넛 맵 가운데 용암 구멍
+
+
+## 통통 버섯이 밟히면 갓이 출렁 (화면 연출)
+func bounce_mushroom(at: Vector3) -> void:
+	for p in _pools:
+		if p.name.begins_with("Mushroom") and Vector2(p.position.x, p.position.z).distance_to(Vector2(at.x, at.z)) < 0.3:
+			var tw := p.create_tween()
+			tw.tween_property(p, "scale", Vector3(1.25, 0.6, 1.25), 0.06)
+			tw.tween_property(p, "scale", Vector3(0.9, 1.25, 0.9), 0.1)
+			tw.tween_property(p, "scale", Vector3.ONE, 0.15)
 
 
 ## 끈적이 웅덩이 중 하나의 아무 점 (거품 연출용). 없으면 Vector3.INF
@@ -121,6 +162,9 @@ func random_pool_point() -> Vector3:
 ## radius = 미터 단위 아레나 반지름, warning = 곧 줄어듦
 func set_state(radius: float, warning: bool) -> void:
 	_platform.scale = Vector3(radius, _platform_depth, radius)
+	if _hole and _hole.visible:   # 도넛 구멍도 아레나와 같은 비율로 줄어든다
+		var hr := Terrain.hole_radius(radius / 0.05) * 0.05
+		_hole.scale = Vector3(hr, 1.0, hr)
 	for i in _pools.size():   # 발판이 줄어 웅덩이가 밖으로 나가면 숨긴다
 		var c: Vector3 = _pool_centers[i]
 		_pools[i].visible = Vector2(c.x, c.y).length() < radius - c.z * 0.3

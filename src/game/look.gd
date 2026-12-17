@@ -250,8 +250,12 @@ static func draw_aug_icon(ci: CanvasItem, aug: int, center: Vector2, size: float
 			ci.draw_circle(center + Vector2(s * 0.25, -s * 0.25), s * 0.17, Color.WHITE)
 			ci.draw_rect(Rect2(center + Vector2(-s * 0.28, -s * 0.28), Vector2(2, 2)), Color.BLACK)
 			ci.draw_rect(Rect2(center + Vector2(s * 0.22, -s * 0.28), Vector2(2, 2)), Color.BLACK)
-		_:
-			ci.draw_circle(center, s * 0.5, c)
+		_:   # 그림이 따로 없는 증강: 등급 색 원 + 이름 첫 글자
+			ci.draw_circle(center, s * 0.62, Color(c, 0.35))
+			ci.draw_arc(center, s * 0.62, 0, TAU, 20, c, 1.5)
+			var ch: String = str(Tuning.AUGMENTS[aug]["name"]).substr(0, 1)
+			var w := FONT_BOLD.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			ci.draw_string(FONT_BOLD, center + Vector2(-w / 2.0, 4), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
 
 ## 모자 꾸미기: [이름, WizardModel style]. 메뉴에서 고르고 모든 플레이어에게 보인다 (roster "lk")
 const HAT_PRESETS := [

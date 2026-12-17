@@ -141,6 +141,17 @@ func _choose_move(frame: Dictionary, my_id: int, pos: Vector2, enemy_id: int, dt
 		if _dodge_rolls[key]:
 			move += (out.normalized() if out.length() > 0.5 else Vector2.from_angle(_rng.randf() * TAU)) * 2.5
 
+	# 도넛 맵: 가운데 용암 구멍을 피한다
+	if int(frame.get("ak", 0)) == Tuning.Arena.DONUT:
+		var hole := Terrain.hole_radius(arena_r) + 16.0
+		var from_c := pos - Tuning.ARENA_CENTER
+		if from_c.length() < hole:
+			move += (from_c.normalized() if from_c.length() > 0.5 else Vector2.RIGHT) * 2.5
+	# 블랙홀도 회오리처럼 피한다
+	for v: Dictionary in frame.get("vx", {}).values():
+		var awayv := pos - (v["pos"] as Vector2)
+		if awayv.length() < 65.0:
+			move += awayv.normalized() * 1.5
 	# 회오리는 멀리 피한다 / 바나나 껍질은 돌아간다
 	for t: Dictionary in frame.get("tn", {}).values():
 		var away := pos - (t["pos"] as Vector2)

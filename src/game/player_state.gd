@@ -66,6 +66,16 @@ var stomp_timer := 0.0         ## 쿵쿵 발걸음 증강
 var frog_timer := 0.0          ## 개구리 친구 증강
 var trampoline_used := false   ## 트램펄린: 이번 라운드에 썼나
 var coin_rain := 0             ## 동전 비: 이번 라운드에 받은 골드
+# ── 유별난 증강 (M17) ──
+var phase_time := 0.0          ## 유령 걸음: 점멸 뒤 아무것도 안 닿는 남은 시간
+var shield_burst_timer := -1.0 ## 반사막 폭발: 반사막이 끝나는 순간까지 (-1 = 없음)
+var storm_timer := 0.0         ## 먹구름: 다음 번개까지
+var rewind_hist: Array[Vector2] = []   ## 시간 되감기: 0.1초마다 위치 (2초 분량)
+var rewind_sample := 0.0
+var rewind_used := false
+var quake_done := false        ## 지진: 이번 라운드에 했나
+var pad_cd := 0.0              ## 통통 버섯: 다시 튕기기까지
+var underdog := false          ## 역전의 용사: 이번 라운드 꼴찌인가 (라운드 시작 때 정해짐)
 
 
 ## 강화에 따른 몸 수치 (크기, 맞는 크기, 속도, 받는 넉백)
@@ -103,6 +113,8 @@ func aug_speed() -> float:
 		m *= Tuning.HEAVY_SPEED
 	if frenzy_time > 0.0:
 		m *= Tuning.FRENZY_SPEED
+	if underdog and augments.has(Tuning.Aug.UNDERDOG):
+		m *= Tuning.UNDERDOG_SPEED
 	return m * float(Tuning.job(job)["speed"])
 
 
@@ -187,6 +199,13 @@ func respawn(at: Vector2) -> void:
 	frog_timer = Tuning.FROG_PAL_INTERVAL
 	trampoline_used = false
 	coin_rain = 0
+	phase_time = 0.0
+	shield_burst_timer = -1.0
+	storm_timer = Tuning.STORM_INTERVAL
+	rewind_hist.clear()
+	rewind_sample = 0.0
+	rewind_used = false
+	quake_done = false
 	last_hitter = 0
 	death_order = -1
 	cooldowns.clear()
@@ -233,6 +252,8 @@ func tick_timers(dt: float) -> void:
 	bomb_pass_cooldown = maxf(0.0, bomb_pass_cooldown - dt)
 	frenzy_time = maxf(0.0, frenzy_time - dt)
 	frozen_time = maxf(0.0, frozen_time - dt)
+	phase_time = maxf(0.0, phase_time - dt)
+	pad_cd = maxf(0.0, pad_cd - dt)
 	for k: int in jelly_cd.keys():
 		jelly_cd[k] = float(jelly_cd[k]) - dt
 		if jelly_cd[k] <= 0.0:
@@ -249,7 +270,7 @@ func tick_timers(dt: float) -> void:
 
 ## 넉백을 받는다. 체력이 낮을수록 더 멀리 날아간다.
 func knock(dir: Vector2, strength: float) -> void:
-	if buff == Tuning.Buff.GHOST:   # 유령: 아무것도 안 닿는다
+	if buff == Tuning.Buff.GHOST or phase_time > 0.0:   # 유령·유령 걸음: 아무것도 안 닿는다
 		return
 	var bonus := 1.0 + Tuning.LOW_HP_KNOCK_BONUS * (1.0 - hp / max_hp)
 	bonus *= float(Tuning.job(job)["take"])
@@ -296,6 +317,7 @@ func step_movement(dt: float, can_walk: bool) -> void:
 		knock_velocity = Vector2.ZERO
 	var r := Tuning.PLAYER_RADIUS
 	position = position.clamp(Vector2(r, r), Tuning.WORLD_SIZE - Vector2(r, r))
+	position = Terrain.push_out_pillars(terrain, position, radius())   # 돌기둥 숲
 	moving = walk.length_squared() > 1.0
 	if moving and cast_time <= 0.0:
 		facing = walk.angle()

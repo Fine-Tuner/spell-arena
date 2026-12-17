@@ -109,7 +109,7 @@ func _draw_tag(id: int, p: Dictionary) -> void:
 	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 	var name_pos := head + Vector2(-width / 2.0 + 5.0, -6.0)
 	var text_color := Color(1, 1, 0.75) if id == _me else Color(1, 1, 1, 0.9)
-	draw_string_outline(font, name_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 2, Color(0, 0, 0, 0.85))
+	draw_string_outline(font, name_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0, 0, 0, 0.9))
 	draw_string(font, name_pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, text_color)
 	Look.draw_platform_icon(self, info.get("pf", Tuning.Platform.PC), name_pos + Vector2(-7, -4), text_color)
 	var ratio := clampf(float(p.get("hp", Tuning.PLAYER_MAX_HP)) / float(p.get("mh", Tuning.PLAYER_MAX_HP)), 0.0, 1.0)
@@ -194,6 +194,29 @@ func _draw_hazards() -> void:
 	for t: Dictionary in _frame.get("tn", {}).values():
 		_ground_ring(t["pos"], Tuning.TORNADO_PULL_RANGE, Color(0.85, 0.85, 1.0, 0.25 + 0.1 * sin(_clock * 8.0)), 1.0)
 		_draw_sheet_frame("tornado", int(_clock * 30.0) % 60, view.project_on_grid(t["pos"], 0.0) + Vector2(0, 4), Color(1, 1, 1, 0.95))
+	for v: Dictionary in _frame.get("vx", {}).values():   # 블랙홀: 보라 소용돌이 고리가 안쪽으로
+		for k2 in 4:
+			var ph := fmod(_clock * 2.0 + k2 / 4.0, 1.0)
+			_ground_ring(v["pos"], lerpf(Tuning.BLACKHOLE_RANGE, 3.0, ph), Color(0.55, 0.25, 1.0, 0.8 * ph), 2.0)
+		var vc := view.project_on_grid(v["pos"], 0.3)
+		draw_circle(vc, 4.0, Color(0.05, 0.0, 0.1))
+		draw_arc(vc, 5.0, 0, TAU, 12, Color(0.7, 0.4, 1.0), 1.0)
+	for mn: Dictionary in _frame.get("mn", {}).values():   # 지뢰: 켜지면 빨갛게 깜빡
+		var mc := view.project_on_grid(mn["pos"], 0.05)
+		var lit: bool = mn.get("a", false) and fmod(_clock, 0.5) < 0.25
+		draw_rect(Rect2(mc + Vector2(-3, -2), Vector2(6, 3)), Color("#3a3446"))
+		draw_rect(Rect2(mc + Vector2(-1, -3), Vector2(2, 1)), Color("#ff3a2a") if lit else Color("#6a5a5a"))
+	if int(_frame.get("ak", 0)) == Tuning.Arena.CAROUSEL and int(_frame.get("ph", 0)) == Tuning.Phase.FIGHT:   # 회전목마: 도는 방향 화살표
+		var rr := float(_frame.get("ar", Tuning.ARENA_RADIUS)) * 0.82
+		for k3 in 6:
+			var a0 := TAU * k3 / 6.0 + _clock * 0.28
+			var p0 := Tuning.ARENA_CENTER + Vector2.from_angle(a0) * rr
+			var p1 := Tuning.ARENA_CENTER + Vector2.from_angle(a0 + 0.18) * rr
+			var s0 := view.project(p0, 0.03)
+			var s1 := view.project(p1, 0.03)
+			draw_line(s0, s1, Color(1, 1, 1, 0.5), 2.0)
+			var dir := (s1 - s0).normalized()
+			draw_polyline(PackedVector2Array([s1 - dir * 5 + dir.orthogonal() * 4, s1, s1 - dir * 5 - dir.orthogonal() * 4]), Color(1, 1, 1, 0.5), 2.0)
 	for pe: Dictionary in _frame.get("pe", {}).values():
 		_draw_sheet_frame("pet_frog", int(_clock * 30.0) % 78, view.project_on_grid(pe["pos"], 0.0) + Vector2(0, 6), Color.WHITE)
 	# 독개구리: 볼이 부푸는 동안 노리는 곳까지 초록 점선 + 과녁
@@ -363,6 +386,11 @@ func _draw_warnings() -> void:
 			_ground_ring(pk["pos"], lerpf(6.0, 18.0, k), Color(c, 0.9), 1.0)
 			_ground_ring(pk["pos"], 6.0, Color(0, 0, 0, 0.5), 2.0)
 	for m: Dictionary in _frame.get("mt", {}).values():
+		if m.get("b", false):   # 뇌우 번개 예고: 노란 원
+			var kb := 1.0 - clampf(float(m["t"]) / Tuning.STORM_WARN, 0.0, 1.0)
+			_ground_ring(m["pos"], Tuning.STORM_BOLT_RADIUS, Color(1.0, 0.95, 0.3, 0.9), 2.0)
+			_ground_ring(m["pos"], Tuning.STORM_BOLT_RADIUS * kb, Color(1.0, 1.0, 0.6, 0.6), 1.0)
+			continue
 		var k := 1.0 - clampf(float(m["t"]) / Tuning.METEOR_WARN, 0.0, 1.0)   # 0 → 1 (떨어지기 직전)
 		var blink := 1.0 if fmod(Time.get_ticks_msec() / 1000.0, 0.16) < 0.08 or k < 0.6 else 0.5
 		_ground_ring(m["pos"], Tuning.METEOR_RADIUS, Color(1.0, 0.25, 0.15, 0.9 * blink), 2.0)

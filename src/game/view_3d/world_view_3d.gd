@@ -354,6 +354,45 @@ func play_event(ev: Dictionary) -> void:
 			shake(3.0)
 		"clone_pop":
 			_overlay.add_sheet("clone_poof", ev["pos"], 0.0)
+		# ── M17 새 맵·유별난 증강 ──
+		"thunder", "storm_strike":
+			_overlay.add_effect({"kind": "bolt", "from": (ev["pos"] as Vector2) + Vector2(-18, -110), "to": ev["pos"], "life": 0.3, "color": Color("#fff07a"), "seed": randi()})
+			_fx.flash(to3d(ev["pos"], 0.4), Color("#fff07a"), 2.0, 0.12)
+			_overlay.add_effect({"kind": "shock", "pos": ev["pos"], "life": 0.35, "color": Color("#fff07a"), "size": Tuning.STORM_BOLT_RADIUS})
+			shake(2.0)
+		"bounce":
+			_arena.bounce_mushroom(to3d(ev["pos"]))
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 0.8, "color": Color("#ff6aa8"), "text": "띠용!"})
+		"vortex":
+			_fx.flash(to3d(ev["pos"], 0.5), Color("#7a3dff"), 1.4, 0.12)
+		"split":
+			_fx.burst(to3d(ev["pos"], 0.5), SPELL_FIRE, 14, 3.0, 0.3)
+		"boomerang":
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 0.7, "color": SPELL_FIRE, "text": "부메랑!"})
+		"mine", "last_will":
+			_overlay.add_sheet("bomb_pow", ev["pos"], 0.4)
+			_fx.flash(to3d(ev["pos"], 0.5), Color("#ffb347"), 2.0, 0.14)
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.0, "color": Color("#ff8a2a"), "text": "자폭!" if ev["type"] == "last_will" else "지뢰!"})
+			shake(3.0)
+		"rewind":
+			_fx.light_pillar(to3d(ev["from"]), Color("#7dffd8"), 2.5, 0.3)
+			_fx.light_pillar(to3d(ev["to"]), Color("#7dffd8"), 3.5, 0.5)
+			_overlay.add_effect({"kind": "tracer", "from": ev["from"], "to": ev["to"], "life": 0.4, "color": Color("#7dffd8")})
+			_overlay.add_effect({"kind": "text", "pos": ev["to"], "life": 1.2, "color": Color("#7dffd8"), "text": "되감기!"})
+		"gamble":
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 0.9, "color": Color("#ffcf3d") if ev["win"] else Color("#9a96a8"), "text": "대박!" if ev["win"] else "쪽박..."})
+		"crit_reset":
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.0, "color": Look.CRIT_COLOR, "text": "쿨 초기화!"})
+		"chaos":
+			_overlay.add_effect({"kind": "text", "pos": ev["pos"], "life": 1.0, "color": Color("#e07dff"), "text": "변덕!"})
+		"quake":
+			shake(7.0)
+			for i in 12:
+				var qa := TAU * i / 12.0
+				_fx.burst(to3d(Tuning.ARENA_CENTER + Vector2.from_angle(qa) * 90.0, 0.1), Color("#8a7a68"), 8, 3.0, 0.7, Vector3.UP, 50.0, -8.0, 1.2)
+			_overlay.add_effect({"kind": "text", "pos": Tuning.ARENA_CENTER, "life": 1.4, "color": Color("#ffb347"), "text": "지진!!"})
+		"bonus_box":
+			_overlay.add_effect({"kind": "text", "pos": (ev["pos"] as Vector2) + Vector2(0, -14), "life": 1.2, "color": Color("#ffd84d"), "text": "덤!"})
 		# ── M16 신비 상자 2탄·웃긴 증강 ──
 		"confetti":
 			_overlay.add_sheet("confetti", ev["pos"], 0.0)
@@ -509,6 +548,8 @@ func _sync_players(players: Dictionary, roster: Dictionary, delta: float) -> voi
 			var w := sin(Time.get_ticks_msec() / 1000.0 * 14.0) * 0.12
 			model.scale = Vector3(target_scale * (1.0 - w * 0.5), target_scale * (1.0 + w), target_scale * (1.0 - w * 0.5))
 		model.visible = buff != Tuning.Buff.GHOST   # 유령: 3D 몸은 숨기고 오버레이에서 유령 그림
+		if float(entry.get("pw", 0.0)) > 0.0:   # 유령 걸음: 깜빡깜빡
+			model.visible = fmod(Time.get_ticks_msec() / 1000.0, 0.12) < 0.06
 		if buff == Tuning.Buff.HASTE and (flags & PlayerState.FLAG_MOVING) != 0 and randf() < delta * 30.0:
 			_fx.burst(model.position + Vector3(0, 0.1, 0), Look.BUFF_COLORS[Tuning.Buff.HASTE], 2, 0.4, 0.35, Vector3.UP, 40.0, 0.0, 0.8)
 		if buff == Tuning.Buff.BLOAT and randf() < delta * 10.0:   # 비대 저주: 보라 기운
@@ -551,6 +592,7 @@ func _sync_projectiles(projectiles: Dictionary) -> void:
 # ─────────────────────────── 맵 · 보급 · 운석 ───────────────────────────
 
 const GIANT_SCALE := 1.35
+const SPELL_FIRE := Color("#ff7a1a")
 const SUPPLY_DROP_HEIGHT := 9.0     ## 보급 상자가 떨어지기 시작하는 높이 (m)
 const METEOR_HEIGHT := 12.0
 
@@ -568,7 +610,14 @@ func _sync_arena(frame: Dictionary, delta: float) -> void:
 			var c := to3d(Vector2(p.x, p.y))
 			pools_m.append(Vector3(c.x, c.z, p.z * UNIT))
 		_arena.set_kind(kind, pools_m)
-		_env.background_color = {Tuning.Arena.ABYSS: Color("#06030c"), Tuning.Arena.ICE: Color("#061426"), Tuning.Arena.SLIME: Color("#071a06")}.get(kind, Color("#2a0806"))
+		_env.background_color = {Tuning.Arena.ABYSS: Color("#06030c"), Tuning.Arena.ICE: Color("#061426"), Tuning.Arena.SLIME: Color("#071a06"),
+			Tuning.Arena.STORM: Color("#070a14")}.get(kind, Color("#2a0806"))
+	if kind == Tuning.Arena.STORM:   # 뇌우: 빗줄기
+		_bubble_timer -= delta
+		if _bubble_timer <= 0.0:
+			_bubble_timer = 0.05
+			var rp := Vector3(randf_range(-9, 9), 5.0, randf_range(-7, 7))
+			_fx.burst(rp, Color("#9fb8e0"), 2, 9.0, 0.5, Vector3.DOWN, 5.0, -20.0, 0.7)
 	if kind == Tuning.Arena.SLIME:
 		_bubble_timer -= delta
 		if _bubble_timer <= 0.0:
@@ -622,6 +671,8 @@ func _make_crate(_kind: int) -> Node3D:
 func _sync_meteors(meteors: Dictionary) -> void:
 	for id: int in meteors:
 		var m: Dictionary = meteors[id]
+		if m.get("b", false):   # 뇌우 번개는 바위가 없다 (예고 원만, 오버레이)
+			continue
 		var node: Node3D = _meteor_nodes.get(id)
 		if node == null:
 			node = Node3D.new()

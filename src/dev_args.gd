@@ -4,7 +4,7 @@ class_name DevArgs
 ##   --offline            혼자 연습으로 바로 시작
 ##   --print-stats        (방장) 경기가 끝나면 기록 요약을 [STATS] 로 출력
 ##   --no-stats           (방장) 경기 기록을 로비로 보내지 않음 (테스트용)
-##   --arena=ice          (방장) 맵 고정: normal / ice / abyss / slime / redlight (대기실 포함)
+##   --arena=ice          (방장) 맵 고정: normal / ice / abyss / slime / redlight / bouncy / carousel / storm / donut / pillars (대기실 포함)
 ##   --augs=all           (방장) 경기 시작 때 모두에게 증강 + 모든 스킬 (all 또는 orbs,triple 처럼 Tuning.Aug 이름)
 ##   --buff=clones        (방장) 신비 상자 내용 고정 (Tuning.Buff 이름: giant, clones, bomb, bloat ...)
 ##   --events-soon        (방장) 전투가 시작되면 보급 상자·운석비를 바로 (연출 확인용)
