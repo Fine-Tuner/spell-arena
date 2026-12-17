@@ -20,6 +20,20 @@ const SOUNDS := {
 	"lose": preload("res://assets/sfx/lose.wav"),
 	"coin": preload("res://assets/sfx/coin.wav"),
 	"click": preload("res://assets/sfx/click.wav"),
+	"card": preload("res://assets/sfx/card.wav"),
+	"prism": preload("res://assets/sfx/prism.wav"),
+	"gunshot": preload("res://assets/sfx/gunshot.wav"),
+	"croak": preload("res://assets/sfx/croak.wav"),
+	"spit": preload("res://assets/sfx/spit.wav"),
+	"wind": preload("res://assets/sfx/wind.wav"),
+	"fanfare": preload("res://assets/sfx/fanfare.wav"),
+	"nova": preload("res://assets/sfx/nova.wav"),
+	"bomb": preload("res://assets/sfx/bomb.wav"),
+	"pickup": preload("res://assets/sfx/pickup.wav"),
+	"dud": preload("res://assets/sfx/dud.wav"),
+	"tick": preload("res://assets/sfx/tick.wav"),
+	"phoenix": preload("res://assets/sfx/phoenix.wav"),
+	"poof": preload("res://assets/sfx/poof.wav"),
 }
 
 const VOICES := 12
@@ -37,9 +51,10 @@ func _ready() -> void:
 		add_child(p)
 		_players.append(p)
 	# 모든 버튼에 클릭 소리를 자동으로 붙인다
+	# (버튼을 다른 부모로 옮기면 node_added가 다시 와서, 이미 연결됐으면 건너뛴다)
 	get_tree().node_added.connect(func(node: Node) -> void:
-		if node is BaseButton:
-			(node as BaseButton).pressed.connect(play.bind("click", -4.0, 1.0)))
+		if node is BaseButton and not (node as BaseButton).pressed.is_connected(_click):
+			(node as BaseButton).pressed.connect(_click))
 
 
 ## 종료할 때 재생 중인 소리를 정리 (안 하면 종료 로그에 "리소스 누수" 경고가 뜬다)
@@ -47,6 +62,10 @@ func _exit_tree() -> void:
 	for p in _players:
 		p.stop()
 		p.stream = null
+
+
+func _click() -> void:
+	play("click", -4.0, 1.0)
 
 
 func play(sound: String, volume_db: float = 0.0, pitch: float = 1.0) -> void:
@@ -89,6 +108,10 @@ func on_event(ev: Dictionary, me: int) -> void:
 				play("hit", 0.0 if involved else -3.0, 1.15 if mine else 1.0)
 		"clash":
 			play("clash", -2.0)
+		"wall_break":
+			play("shrink", -4.0, 1.4)
+		"jail_out":
+			play("go", -4.0, 1.2)
 		"reflect":
 			play("reflect", vol, 1.3)
 		"death":
@@ -107,3 +130,76 @@ func on_event(ev: Dictionary, me: int) -> void:
 		"buy":
 			if mine:
 				play("coin", -2.0)
+				if int(ev.get("tier", 0)) == 2:
+					play("prism", -1.0)
+		"reroll":
+			if mine:
+				play("card", -2.0)
+		"nova":
+			play("nova", vol)
+		"bomb":
+			play("bomb", 0.0)
+		"bomb_pass":
+			play("pickup", -4.0, 0.7)
+		"pickup":
+			var dud := int(ev.get("kind", 0)) == Tuning.Buff.DUD
+			play("dud" if dud else "pickup", 0.0 if mine else OTHERS_DB)
+		"clone_pop":
+			play("poof", -4.0)
+		"phoenix":
+			play("phoenix", 0.0)
+		"meteor":
+			play("clash", -2.0, 0.7)
+		"frog_charge":
+			play("croak", -3.0)
+		"frog_spit":
+			play("spit", -2.0)
+		"wind_warn":
+			play("wind", -4.0, 0.8)
+		"wind":
+			play("wind", 0.0)
+		"rl_turn":
+			play("beep", -2.0, 0.6)
+		"confetti":
+			play("fanfare", -2.0, 1.2)
+		"fart":
+			play("dud", 0.0, 0.6)
+		"swap":
+			play("blink", 0.0, 0.8)
+		"freeze":
+			play("reflect", 0.0, 0.6)
+		"rocket":
+			play("fireball", vol, 0.7)
+		"boing":
+			play("pickup", -3.0, 0.7)
+		"wake", "slip", "hex":
+			play("beep", -4.0, 1.4)
+		"revenge":
+			play("crit", -2.0, 0.8)
+		"trampoline":
+			play("pickup", -1.0, 0.6)
+		"sneeze":
+			play("nova", 0.0, 1.3)
+		"tornado_fling":
+			play("wind", -4.0, 1.4)
+		"santa", "doppel":
+			play("prism", -4.0)
+		"ult":
+			play("crit", 1.0, 0.7)
+			play("bomb", -2.0, 1.3)
+		"charge":
+			play("blink", 0.0, 0.6)
+		"bomb_land", "mine", "last_will":
+			play("bomb", -1.0)
+		"thunder", "storm_strike":
+			play("lightning", -1.0, 0.8)
+		"vortex":
+			play("wind", -3.0, 0.6)
+		"bounce":
+			play("pickup", -3.0, 0.8)
+		"rewind":
+			play("phoenix", -2.0, 1.3)
+		"quake":
+			play("shrink", 0.0, 0.7)
+		"rl_shot":
+			play("gunshot", 0.0 if mine else -3.0)

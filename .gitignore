@@ -10,3 +10,6 @@
 
 # Claude Code 작업 공간 (서브에이전트 worktree 등)
 .claude/
+
+# 웹 QA 도구 의존성
+/tools/web_qa/node_modules/

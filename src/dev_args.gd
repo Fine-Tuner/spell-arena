@@ -2,10 +2,20 @@ class_name DevArgs
 ## 개발·테스트용 명령줄 옵션.
 ##
 ##   --offline            혼자 연습으로 바로 시작
+##   --print-stats        (방장) 경기가 끝나면 기록 요약을 [STATS] 로 출력
+##   --no-stats           (방장) 경기 기록을 로비로 보내지 않음 (테스트용)
+##   --arena=ice          (방장) 맵 고정: normal / ice / abyss / slime / redlight / bouncy / carousel / storm / donut / pillars / duel (대기실 포함)
+##   --team               (방장) 처음부터 팀전 (레드 대 블루)
+##   --augs=all           (방장) 경기 시작 때 모두에게 증강 + 모든 스킬 (all 또는 orbs,triple 처럼 Tuning.Aug 이름)
+##   --buff=clones        (방장) 신비 상자 내용 고정 (Tuning.Buff 이름: giant, clones, bomb, bloat ...)
+##   --events-soon        (방장) 전투가 시작되면 보급 상자·운석비를 바로 (연출 확인용)
+##   --auto-rematch       (방장) 경기 결과 화면에서 "한 판 더"를 자동으로 누름 (테스트용)
+##   --tutorial           (--offline과 함께) 첫 판 따라 하기로 시작 (--bot이면 AI가 끝까지 진행)
 ##   --online-host        온라인 방 만들기 (--lobby=ws://127.0.0.1:8787/ws 로 로컬 로비 사용)
 ##   --online-quick       온라인 빠른 시작
 ##   --online-join=CODE   온라인 방 코드로 참가
 ##   --relay-only         (온라인) 직접 연결 없이 TURN 중계로만 연결 (휴대폰 데이터 상황 흉내)
+##   --drop-lobby-after=초 (온라인) 그 시간 뒤 로비 웹소켓만 끊는다 (게임 연결은 그대로 → 튕기면 안 됨)
 ##   --host               (개발용 IP 접속) 실행하자마자 방 만들기
 ##   --join=127.0.0.1     실행하자마자 참가
 ##   --bot                내 캐릭터를 AI(BotBrain)가 조종
@@ -15,6 +25,7 @@ class_name DevArgs
 ##   --name=이름          닉네임 지정 (저장 안 함)
 ##   --mobile             모바일 조작으로 실행 (PC에서 터치 UI 테스트)
 ##   --shop-test          (호스트) 바로 상점 단계로 (봇이 1명 이상 있어야 함)
+##   --result-test        (호스트) 바로 경기 결과 화면으로 (봇이 1명 이상 있어야 함)
 ##   --touch-demo         (--mobile과 함께) 가짜 터치로 조이스틱·스킬 조준을 띄움 (스크린샷 확인용)
 ##   --touch-qa           (--mobile과 함께) 경기 시작 후 가짜 터치로 이동 방향·조준 방향·떨림을 재서 출력하고 종료 (--qa-only=move: 이동만). tools/touch_qa.sh
 ##   --view2d             3D 대신 임시 2D 화면으로 (규칙 디버깅용)
@@ -26,10 +37,12 @@ class_name DevArgs
 ##   --no-predict         (클라이언트) 내 캐릭터 예측 끄기 (비교용)
 ##   --walk-test          내 캐릭터가 좌우로 2초씩 왕복 (예측 확인용)
 ##   --self-trace         내 캐릭터 화면 위치를 매 프레임 출력 (움직임 떨림 확인용)
+##   --pos-log            매 프레임 [POS] 시각 월드x y 화면x y 플래그 단계 이동입력x y 출력 (tools/web_qa가 화면 픽셀과 비교)
 ##   --log-events         라운드·사망·구매 등 주요 이벤트를 콘솔에 출력
 ##   --screenshot=경로    화면을 PNG로 저장 (--shot-delay=초, 기본 2초)
 ##
 ## 예) godot --headless --path . -- --host --bot --test-seconds=5
+## 웹: https://.../index.html?args=--online-host,--bot,--test-seconds=20 (쉼표로 구분)
 
 
 static func has(flag: String) -> bool:
@@ -58,5 +71,21 @@ static func maybe_screenshot(node: Node, quit_after: bool) -> void:
 	)
 
 
+static var _web_args: PackedStringArray = []
+static var _web_parsed := false
+
+
 static func _all() -> PackedStringArray:
-	return OS.get_cmdline_args() + OS.get_cmdline_user_args()
+	return OS.get_cmdline_args() + OS.get_cmdline_user_args() + _web_query_args()
+
+
+## 웹 버전: 주소 뒤 ?args=--online-host,--bot,--test-seconds=20 처럼 붙인 옵션을 읽는다 (디버깅용)
+static func _web_query_args() -> PackedStringArray:
+	if not _web_parsed:
+		_web_parsed = true
+		if OS.has_feature("web"):
+			var raw: Variant = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('args') || ''", true)
+			if raw is String and raw != "":
+				for part: String in (raw as String).split(",", false):
+					_web_args.append(part.strip_edges())
+	return _web_args

@@ -1,0 +1,10 @@
+{
+  "name": "spell-arena-web-qa",
+  "private": true,
+  "type": "module",
+  "description": "웹 빌드를 폰처럼 띄워 실제 화면 픽셀로 이동·조준을 검사하는 QA",
+  "dependencies": {
+    "playwright-core": "1.56",
+    "pngjs": "^7.0.0"
+  }
+}

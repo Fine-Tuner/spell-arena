@@ -66,6 +66,7 @@ static func lerp_frames(a: Dictionary, b: Dictionary, t: float) -> Dictionary:
 			out[key] = lerpf(a[key], b[key], t)
 	out["p"] = _lerp_entities(a.get("p", {}), b.get("p", {}), t)
 	out["j"] = _lerp_entities(a.get("j", {}), b.get("j", {}), t)
+	out["cl"] = _lerp_entities(a.get("cl", {}), b.get("cl", {}), t)   # 그림자 분신
 	return out
 
 

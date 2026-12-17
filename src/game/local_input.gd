@@ -23,10 +23,13 @@ var own_position := Vector2.ZERO     ## 내 캐릭터의 현재 위치 (탭 시�
 var own_facing := 0.0
 var enemy_positions: Array[Vector2] = []   ## 살아 있는 상대 위치 (모바일 자동 조준용)
 
+var _holding_move := false           ## 우클릭을 누르고 있는 중 (처음 누른 곳이 게임 화면일 때만)
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("move_to"):
 		move_to(_mouse_world())
+		_holding_move = true
 		get_viewport().set_input_as_handled()
 		return
 	for action: String in SPELL_ACTIONS:
@@ -45,6 +48,13 @@ func sample() -> void:
 	var keys := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	state.move_dir = keys if keys != Vector2.ZERO else touch_move
 	state.aim = _mouse_world()
+	# 우클릭을 꾹 누르고 있으면 마우스를 따라 계속 걷는다 (표시는 처음 누를 때만)
+	if _holding_move:
+		if not Input.is_action_pressed("move_to"):
+			_holding_move = false
+		elif state.move_dir == Vector2.ZERO:   # 매 틱 새 목표 (밀려나거나 점멸한 뒤에도 계속 따라간다)
+			state.target = _mouse_world()
+			state.target_seq += 1
 
 
 func move_to(world_pos: Vector2) -> void:
@@ -59,9 +69,9 @@ func cast(spell: int, aim_world: Vector2) -> void:
 	state.cast_seq += 1
 
 
-## 조준 없이 바라보는 방향으로 시전 (모바일 탭)
-func cast_forward(spell: int) -> void:
-	cast(spell, own_position + Vector2.from_angle(own_facing) * 100.0)
+## 조준 없이 바라보는 방향으로 시전 (모바일 탭). reach = 조준점까지 거리
+func cast_forward(spell: int, reach: float = 100.0) -> void:
+	cast(spell, own_position + Vector2.from_angle(own_facing) * reach)
 
 
 ## 화면에 그려지는 내 캐릭터·상대 정보를 받아둔다
@@ -77,18 +87,7 @@ func observe(frame: Dictionary, my_id: int) -> void:
 			enemy_positions.append(players[id]["pos"])
 
 
-## 가장 가까운 상대 위치. 없으면 바라보는 방향 앞
-func nearest_enemy_or_forward() -> Vector2:
-	var best := own_position + Vector2.from_angle(own_facing) * 100.0
-	var best_dist := INF
-	for pos in enemy_positions:
-		var d := own_position.distance_to(pos)
-		if d < best_dist:
-			best_dist = d
-			best = pos
-	return best
-
-
 func _mouse_world() -> Vector2:
-	var screen := get_viewport().get_mouse_position()
+	var vp := get_viewport()
+	var screen := vp.get_mouse_position() if vp else Vector2.ZERO
 	return view.screen_to_world(screen) if view else screen

@@ -185,6 +185,82 @@ def make():
     ting = np.concatenate([np.zeros(delay), ting])
     save("crit", boom * 0.9 + crack * 0.55 + ting * 0.35, 0.95)
 
+    # ── M12 (맨 뒤에 추가: 앞 소리들의 난수 순서를 바꾸지 않게) ──
+    # 카드 뒤집기: 슥 + 반짝
+    n = len(t_axis(0.22))
+    swish = lowpass(noise(slide(1500, 6000, n)), slide(1500, 7000, n)) * envelope(n, 0.01, 2.0)
+    m = len(t_axis(0.12))
+    sparkle = np.concatenate([np.zeros(n - m), square(np.full(m, 2349.0), 0.25) * envelope(m, 0.001, 1.6)])
+    save("card", swish * 0.7 + sparkle * 0.35, 0.6)
+
+    # 프리즘 카드·증강 획득: 빠르게 올라가는 반짝 아르페지오
+    parts = []
+    for f in [784, 988, 1175, 1568, 1976, 2349]:
+        m = len(t_axis(0.05 if f != 2349 else 0.3))
+        parts.append((square(np.full(m, float(f)), 0.25) * 0.6 + triangle(np.full(m, f * 2.0)) * 0.4) * envelope(m, 0.001, 1.2, 0.2))
+    save("prism", np.concatenate(parts), 0.55)
+
+    # 술래의 총: 탕! (짧고 센 노이즈 + 낮은 쿵 + 메아리)
+    n = len(t_axis(0.45))
+    bang = noise(np.full(n, 12000.0)) * envelope(n, 0.0005, 9.0)
+    thump = triangle(slide(180, 40, n, 3.0)) * envelope(n, 0.001, 3.0)
+    echo = np.concatenate([np.zeros(len(t_axis(0.09))), bang[: n - len(t_axis(0.09))] * 0.3])
+    save("gunshot", bang * 0.9 + thump * 0.7 + lowpass(echo, 2500), 0.95)
+
+    # 개구리: 개굴 (볼 부풀기) / 퉤 (침 뱉기)
+    n = len(t_axis(0.3))
+    t = t_axis(0.3)
+    f = 110 + 60 * (np.sin(2 * np.pi * 9 * t) > 0)
+    save("croak", lowpass(square(f, 0.3), 900) * envelope(n, 0.01, 0.8, 0.3), 0.7)
+    n = len(t_axis(0.25))
+    x = lowpass(noise(slide(4000, 500, n)), slide(5000, 600, n)) + square(slide(700, 200, n), 0.5) * 0.3
+    save("spit", x * envelope(n, 0.002, 1.8), 0.75)
+
+    # 돌풍: 휘이잉 (긴 노이즈, 필터가 오르내림)
+    t = t_axis(1.6)
+    n = len(t)
+    cutoff = 500 + 1600 * (0.5 + 0.5 * np.sin(2 * np.pi * 0.9 * t))
+    save("wind", lowpass(noise(np.full(n, 11000.0)), cutoff) * envelope(n, 0.3, 1.0, 0.4), 0.6)
+
+    # 연속 처치 빰빠밤: 솔도미솔 (두 겹)
+    parts = []
+    for f, d in [(784, 0.08), (1047, 0.08), (1319, 0.08), (1568, 0.35)]:
+        m = len(t_axis(d))
+        parts.append((square(np.full(m, float(f)), 0.5) * 0.5 + square(np.full(m, f * 0.5), 0.25) * 0.5) * envelope(m, 0.002, 1.0, 0.5))
+    save("fanfare", np.concatenate(parts), 0.6)
+
+    # 충격파·폭발 작은 쿵
+    n = len(t_axis(0.3))
+    x = triangle(slide(220, 50, n, 2.0)) * 0.8 + lowpass(noise(slide(3000, 300, n)), 2000) * 0.5
+    save("nova", x * envelope(n, 0.001, 2.0), 0.85)
+
+    # 폭탄: 콰광 (길고 낮게)
+    n = len(t_axis(0.9))
+    x = lowpass(noise(slide(3000, 120, n)), slide(6000, 300, n)) + triangle(slide(120, 30, n)) * 0.7
+    save("bomb", x * envelope(n, 0.001, 1.5), 0.95)
+
+    # 상자 열기 (팡 + 물음표 같은 올라가는 음) / 꽝 (뿌우)
+    n = len(t_axis(0.25))
+    x = square(slide(400, 1200, n, 0.6), 0.5) * envelope(n, 0.002, 1.3) + noise(np.full(n, 7000.0)) * envelope(n, 0.001, 8.0) * 0.5
+    save("pickup", x, 0.6)
+    n = len(t_axis(0.45))
+    save("dud", lowpass(square(slide(220, 140, n), 0.5), 700) * envelope(n, 0.01, 1.0, 0.5), 0.6)
+
+    # 폭탄 째깍
+    n = len(t_axis(0.05))
+    save("tick", square(np.full(n, 1800.0), 0.5) * envelope(n, 0.001, 3.0), 0.4)
+
+    # 불사조 부활: 화르륵 올라가는 화음
+    t = t_axis(0.8)
+    n = len(t)
+    whoosh = lowpass(noise(slide(800, 5000, n)), slide(800, 6000, n)) * envelope(n, 0.05, 1.2)
+    chord = sum(square(slide(f, f * 2, n, 0.7), 0.5) for f in [262, 330, 392]) / 3 * envelope(n, 0.05, 1.0, 0.3)
+    save("phoenix", whoosh * 0.6 + chord * 0.5, 0.7)
+
+    # 분신 펑
+    n = len(t_axis(0.18))
+    save("poof", lowpass(noise(slide(5000, 800, n)), 3000) * envelope(n, 0.001, 2.0), 0.6)
+
 
 if __name__ == "__main__":
     make()
