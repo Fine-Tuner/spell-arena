@@ -37,6 +37,8 @@ var _velocities := {}          ## {id: Vector2}
 var _dodge_rolls := {}         ## {투사체 id: 피할지 여부} (한 번만 굴린다)
 var _rl_cycle := -1            ## 무궁화: 지금 술래 주기에서 멈출지 굴렸나
 var _rl_freeze := true
+var _fight_time := 0.0         ## 이번 전투가 시작되고 지난 시간 (시작하자마자 공격하지 않게)
+const OPENING_GRACE := 1.8     ## 라운드 시작 후 이만큼은 공격하지 않는다 (사람이 화면을 보고 손을 올릴 시간)
 
 
 func _init(seed_value: int = 0, start_level: int = Level.NORMAL) -> void:
@@ -72,6 +74,12 @@ func think(frame: Dictionary, my_id: int, roster: Dictionary, input: PlayerInput
 	var owned: Dictionary = roster.get(my_id, {}).get("sp", {})
 	var cds: Array = me.get("cd", [])
 	if _survive(frame, my_id, pos, owned, cds, input):
+		return
+	# 대기실에서는 공격하지 않는다 (방장이 직업·봇을 고르는 동안 밀려서 용암에 빠지지 않게. 움직이기·피하기만)
+	# 라운드 시작 직후 OPENING_GRACE초도 공격하지 않는다 (시작하자마자 치명타로 밀려 떨어지는 일 방지)
+	var phase := int(frame.get("ph", 0))
+	_fight_time = _fight_time + dt if phase == Tuning.Phase.FIGHT else 0.0
+	if phase == Tuning.Phase.WARMUP or (phase == Tuning.Phase.FIGHT and _fight_time < OPENING_GRACE):
 		return
 	_attack_timer -= dt
 	if _attack_timer <= 0.0 and enemy_id != 0:

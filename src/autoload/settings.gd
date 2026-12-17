@@ -3,6 +3,14 @@ extends Node
 ## F11 또는 Alt+Enter로 어디서든 전체화면 전환.
 
 const PATH := "user://settings.cfg"
+## 화면 기준 크기. PC = 640×360. 터치 기기는 짧은 쪽을 288로 → 글자·버튼이 1.25배 크게 보인다 (모바일 게임 글자 크기)
+const DESKTOP_SIZE := Vector2i(640, 360)
+const TOUCH_SHORT_SIDE := 288
+
+signal layout_changed            ## 세로/가로가 바뀌었다 (화면 배치를 다시 한다)
+
+var touch_ui := false            ## 폰·태블릿 (또는 --mobile): 터치 조작 + 큰 글씨 배치
+var portrait := false            ## 화면이 세로로 길다
 
 var fullscreen := false
 var volume := 0.8              ## 0~1 (전체 음량)
@@ -16,8 +24,11 @@ var bot_level := 1             ## 연습용 봇 난이도 (BotBrain.Level: 0 쉬
 func _ready() -> void:
 	# 웹·모바일은 화면 크기가 제각각이라 정수배 확대를 하면 검은 여백이 크게 남고,
 	# 브라우저에서는 클릭 위치까지 어긋난다 → 화면을 꽉 채우는 비정수 확대를 쓴다
-	if OS.has_feature("web") or OS.has_feature("mobile"):
+	touch_ui = DevArgs.has("mobile") or OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
+	if OS.has_feature("web") or OS.has_feature("mobile") or touch_ui:
 		get_tree().root.content_scale_stretch = Window.CONTENT_SCALE_STRETCH_FRACTIONAL
+	get_tree().root.size_changed.connect(_update_layout)
+	_update_layout()
 	var cfg := ConfigFile.new()
 	if cfg.load(PATH) == OK:
 		fullscreen = cfg.get_value("display", "fullscreen", false)
@@ -36,6 +47,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key.keycode == KEY_F11 or (key.keycode == KEY_ENTER and key.alt_pressed):
 			set_fullscreen(not fullscreen)
 			get_viewport().set_input_as_handled()
+
+
+## 창 크기·방향에 맞춰 화면 기준 크기를 고른다. 세로면 가로·세로를 바꾼 기준 (aspect=expand라 긴 쪽은 화면 비율만큼 늘어난다)
+func _update_layout() -> void:
+	var root := get_tree().root
+	var win := Vector2(root.size)
+	var p := win.y > win.x * 1.05
+	var base := Vector2i(TOUCH_SHORT_SIDE * 16 / 9, TOUCH_SHORT_SIDE) if touch_ui else DESKTOP_SIZE
+	var target := Vector2i(base.y, base.x) if p else base
+	var changed := p != portrait or root.content_scale_size != target
+	portrait = p
+	root.content_scale_size = target
+	if changed:
+		layout_changed.emit()
 
 
 func set_fullscreen(on: bool) -> void:

@@ -137,7 +137,14 @@ var _controls: Label
 var _stall: Label
 var _host_tip := ""
 var _mobile := false
-var _lobby: PanelContainer            ## 대기실 패널 (왼쪽): 직업 · 봇 · 경기 시작
+var _lobby: PanelContainer            ## 대기실 패널: 직업 · 봇 · 경기 시작
+var _lobby_box: BoxContainer          ## 세로(PC·모바일 세로) / 가로(모바일 가로)
+var _lobby_info: VBoxContainer
+var _lobby_sep1: Control
+var _job_label: Label
+var _job_hint := -99.0                ## 직업 설명을 보여 줄 남은 시간 (모바일 가로)
+var _play_box: BoxContainer
+var _portrait := false
 var _lobby_title: Label
 var _lobby_sub: Label
 var _room_code: Label
@@ -179,6 +186,7 @@ func _ready() -> void:
 	_menu_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	_menu_button.offset_left = 4
 	_menu_button.offset_top = 4
+	_menu_button.process_mode = Node.PROCESS_MODE_ALWAYS   # 혼자 연습에서 메뉴로 게임이 멈춰도 다시 눌러 닫을 수 있게
 	add_child(_menu_button)
 	_status = _label(FONT_SMALL)
 	_status.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
@@ -195,9 +203,9 @@ func _ready() -> void:
 
 	# ── 위쪽 가운데 알약 / 오른쪽 위 점수판 ──
 	_pill = Pill.new()
-	_pill.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_pill.offset_left = -160
-	_pill.offset_right = 160
+	_pill.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_pill.offset_left = 0
+	_pill.offset_right = 0
 	_pill.offset_top = 4
 	_pill.offset_bottom = 40
 	add_child(_pill)
@@ -297,54 +305,64 @@ func _ready() -> void:
 	_pause.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_pause.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pause.grow_vertical = Control.GROW_DIRECTION_BOTH
+	Settings.layout_changed.connect(_apply_layout)
+	_apply_layout()
 
 
-## 대기실 패널 (왼쪽 가운데 위): 제목·인원 / (온라인 방장) 방 코드·초대 / 직업 ◀ ▶ / 봇 / 경기 시작
+## 대기실 패널: [안내·방 코드] | [직업 ◀ ▶ + 설명] | [연습 봇 · 경기 시작] 세 칸.
+## PC = 왼쪽 세로 패널, 모바일 세로 = 위쪽 가운데 세로 카드, 모바일 가로 = 위쪽 가운데 가로 카드 (_apply_layout)
 func _build_lobby() -> void:
 	_lobby = PanelContainer.new()
 	_lobby.add_theme_stylebox_override("panel", Look.panel_style(0.85, 6))
-	_lobby.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	_lobby.offset_left = 6
-	_lobby.offset_top = 40
-	_lobby.custom_minimum_size = Vector2(150, 0)
 	add_child(_lobby)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
-	_lobby.add_child(box)
+	_lobby_box = BoxContainer.new()
+	_lobby_box.vertical = true
+	_lobby_box.add_theme_constant_override("separation", 5)
+	_lobby.add_child(_lobby_box)
 
+	_lobby_info = _section()
 	_lobby_title = _plain_label("대기실", FONT_NORMAL, Look.ACCENT)
-	box.add_child(_lobby_title)
+	_lobby_info.add_child(_lobby_title)
 	_lobby_sub = _plain_label("", FONT_SMALL, Look.TEXT_DIM)
 	_lobby_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_lobby_sub)
-
+	_lobby_sub.custom_minimum_size.x = 138
+	_lobby_info.add_child(_lobby_sub)
 	_room_code = _plain_label("", FONT_NORMAL, Color.WHITE)
-	box.add_child(_room_code)
+	_lobby_info.add_child(_room_code)
 	_invite_button = _small_button("초대 링크 복사", func() -> void: invite_requested.emit())
-	box.add_child(_invite_button)
+	_lobby_info.add_child(_invite_button)
+	_lobby_sep1 = _separator()
+	_lobby_box.add_child(_lobby_sep1)
 
-	box.add_child(_separator())
 	# 직업: ◀ 이름 ▶ + 설명
-	box.add_child(_plain_label("직업", FONT_SMALL, Look.TEXT_DIM))
+	var job := _section()
+	_job_label = _plain_label("직업", FONT_SMALL, Look.TEXT_DIM)
+	job.add_child(_job_label)
 	_job_row = HBoxContainer.new()
 	_job_row.add_theme_constant_override("separation", 2)
-	box.add_child(_job_row)
+	job.add_child(_job_row)
 	_job_row.add_child(_small_button("◀", func() -> void: job_requested.emit((_my_job + Tuning.JOBS.size() - 1) % Tuning.JOBS.size())))
 	_job_name = _plain_label("", FONT_NORMAL, Color.WHITE)
 	_job_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_job_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_job_name.custom_minimum_size.x = 96   # 직업 이름 길이가 달라도 ◀ ▶ 자리가 안 움직이게
 	_job_row.add_child(_job_name)
 	_job_row.add_child(_small_button("▶", func() -> void: job_requested.emit((_my_job + 1) % Tuning.JOBS.size())))
 	_job_desc = _plain_label("", FONT_SMALL, Color(1, 1, 1, 0.8))
 	_job_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_job_desc.custom_minimum_size.x = 138
-	box.add_child(_job_desc)
+	job.add_child(_job_desc)
+	_lobby_box.add_child(_separator())
 
-	box.add_child(_separator())
-	# 연습용 봇 (방장)
+	# 연습 봇 (방장) + 경기 시작 (모바일 가로는 한 줄로 나란히)
+	_play_box = BoxContainer.new()
+	_play_box.vertical = true
+	_play_box.add_theme_constant_override("separation", 4)
+	_lobby_box.add_child(_play_box)
+	var play := _play_box
 	_bot_buttons = HBoxContainer.new()
 	_bot_buttons.add_theme_constant_override("separation", 2)
-	box.add_child(_bot_buttons)
+	play.add_child(_bot_buttons)
 	_bot_buttons.add_child(_plain_label("연습 봇", FONT_SMALL, Look.TEXT_DIM))
 	for spec: Array in [["-", remove_bot_requested], ["+", add_bot_requested], ["보통", bot_level_requested]]:
 		var sig: Signal = spec[1]
@@ -360,10 +378,18 @@ func _build_lobby() -> void:
 	_start_button.add_theme_font_size_override("font_size", FONT_NORMAL)
 	Look.style_primary(_start_button)
 	_start_button.pressed.connect(func() -> void: start_requested.emit())
-	box.add_child(_start_button)
+	play.add_child(_start_button)
 	_wait_label = _plain_label("방장이 시작하길 기다리는 중", FONT_SMALL, Look.TEXT_DIM)
 	_wait_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_wait_label)
+	_wait_label.custom_minimum_size.x = 120
+	play.add_child(_wait_label)
+
+
+func _section() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	_lobby_box.add_child(v)
+	return v
 
 
 ## 경기 결과 패널 (가운데): 우승자 + 순위 + (방장) 한 판 더
@@ -432,22 +458,152 @@ func toggle_menu() -> void:
 func set_mobile(mobile: bool) -> void:
 	_spell_bar.show_slots = not mobile
 	_mobile = mobile
-	if mobile:   # 손가락으로 누르기 쉽게 대기실 패널 버튼을 키운다
-		for b: Button in [_start_button] + _job_row.get_children().filter(func(n: Node) -> bool: return n is Button) \
-				+ _bot_buttons.get_children().filter(func(n: Node) -> bool: return n is Button):
-			b.custom_minimum_size = Vector2(maxf(b.custom_minimum_size.x, 24), maxf(b.custom_minimum_size.y, 20))
-		_lobby.offset_top = 26
-	if mobile:   # 모바일은 카메라가 내 캐릭터를 따라가서 화면 가운데 = 나 → 큰 안내는 머리 위로 비켜 둔다
-		for spec: Array in [[_announce, -112.0, -72.0], [_banner, -142.0, -114.0]]:
-			var l: Label = spec[0]
-			l.offset_top = spec[1]
-			l.offset_bottom = spec[2]
-			l.pivot_offset = Vector2(300, (float(spec[2]) - float(spec[1])) / 2.0)
+	var small: Array = [_invite_button, _menu_button] + _job_row.get_children().filter(func(n: Node) -> bool: return n is Button) \
+			+ _bot_buttons.get_children().filter(func(n: Node) -> bool: return n is Button)
+	for b: Button in small:
+		Look.style_secondary(b, mobile)
+	if mobile:   # 손가락으로 누르기 쉽게 버튼을 키운다 (폰에서 약 44pt 이상 = 기준 32px)
+		for b: Button in small:
+			b.custom_minimum_size = Vector2(maxf(b.custom_minimum_size.x, 36), 32)
+			if b.text.length() <= 1:   # ◀ ▶ - + 같은 기호는 크게
+				b.add_theme_font_override("font", Look.FONT_BOLD)
+				b.add_theme_font_size_override("font_size", FONT_NORMAL)
+		_menu_button.custom_minimum_size = Vector2(40, 28)
+		_job_row.add_theme_constant_override("separation", 6)
+		_bot_buttons.add_theme_constant_override("separation", 6)
+		_start_button.custom_minimum_size.y = 34
+		_rematch_button.custom_minimum_size.y = 34
+	_apply_layout()
+
+
+## 화면 배치: PC / 모바일 가로 / 모바일 세로. 모바일은 가운데 위주 (모바일 게임처럼: 위 가운데 정보, 아래 양옆 조작)
+func _apply_layout() -> void:
+	_portrait = Settings.portrait
+	var top := 40.0 if _portrait else 24.0   # 세로 화면: 위 가운데 알약 아래부터
+	# 점수판: 세로 화면은 알약 아래 오른쪽
+	_board.offset_top = 40.0 if _portrait else 4.0
+	_board.offset_bottom = _board.offset_top + 80.0
+	_feed.offset_top = top
+	_feed.offset_right = 150.0 if _portrait else 260.0
+	_tutorial.offset_top = 40.0 if _portrait else 26.0
+	_tutorial.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# 상태(방 코드·핑): 세로 화면은 폭이 좁아서 메뉴 버튼 아래로
+	_status.offset_top = 31.0 if _portrait and _mobile else 6.0
+	if _portrait and _mobile:
+		_feed.offset_top = 44.0
+	# 대기실 패널
+	if _mobile and _portrait:
+		# 세로: 아래 조작 버튼 바로 위 가운데 (모바일 게임의 "시작" 버튼 자리). 위쪽은 아레나가 보이게
+		_lobby.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+		_lobby.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_lobby.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_lobby.offset_left = 0
+		_lobby.offset_right = 0
+		_lobby.offset_bottom = -172.0
+		_lobby.offset_top = -172.0
+		_lobby_box.vertical = true
+		_play_box.vertical = true
+	elif _mobile:
+		# 가로: 위 가운데에 낮은 가로 카드 (화면 가운데 = 내 캐릭터라 머리 위까지만)
+		_lobby.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		_lobby.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_lobby.grow_vertical = Control.GROW_DIRECTION_END
+		_lobby.offset_left = 0
+		_lobby.offset_right = 0
+		_lobby.offset_top = 30.0
+		_lobby.offset_bottom = 30.0
+		_lobby_box.vertical = false
+		_play_box.vertical = false
+	else:
+		_lobby.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		_lobby.offset_left = 6
+		_lobby.offset_top = 40
+		_lobby_box.vertical = true
+		_play_box.vertical = true
+	# 폭 고정: 봇을 더하거나 직업을 바꿔도 버튼 자리가 안 움직이게
+	_lobby.custom_minimum_size = Vector2(260 if _mobile and _portrait else (0 if _mobile else 150), 0)
+	_start_button.custom_minimum_size.x = 104 if _mobile and not _portrait else 0
+	# 모바일 가로: 카드를 한 줄 높이로 → 직업 설명은 아래 상태 줄로 (_hint_text)
+	_job_desc.visible = not (_mobile and not _portrait)
+	_status.offset_left = 4.0 if _portrait else (50.0 if _mobile else 38.0)
+	# 가운데 큰 안내·띠: 화면 폭에 맞춰 줄바꿈. 모바일은 화면 가운데 = 내 캐릭터라 머리 위로 (서로 안 겹치게 칸을 나눔)
+	if _mobile and _portrait:   # 폭이 좁아 두 줄이 될 수 있다 → 칸을 넉넉히
+		_wide_center(_banner, -196.0, -146.0)
+		_wide_center(_announce, -140.0, -90.0)
+	elif _mobile:   # 가로: 띠는 위 알약 아래, 큰 안내(카운트다운·시작!)는 내 캐릭터 발 아래 (머리 위는 이름표 자리)
+		_wide_center(_banner, -100.0, -72.0)
+		_wide_center(_announce, 40.0, 68.0)
+	else:
+		_wide_center(_banner, -104.0, -74.0)
+		_wide_center(_announce, -60.0, -20.0)
+	# 아래: 상태 한 줄·술래 글자 (모바일 세로는 조작 버튼 위로)
+	var bottom := 166.0 if _mobile and _portrait else (34.0 if _mobile else 66.0)
+	_wide_bottom(_hint, bottom, 28.0 if _mobile else 14.0)
+	_wide_bottom(_chant, bottom + 30.0, 50.0)   # 세로 화면에서 두 줄로 꺾여도 아래 줄을 안 덮게
+	if _mobile and not _portrait:   # 가로: 상태 줄은 왼쪽 조이스틱과 오른쪽 버튼 사이에만 (버튼 밑으로 글자가 지나가지 않게)
+		_hint.offset_left = 132.0
+		_hint.offset_right = -232.0
+	# 술래 글자: 모바일은 작게(굵은 11) 한 줄로 → 싸움 장면을 덜 가린다.
+	# 가로는 위 알약 바로 아래 (발 아래 큰 안내 "시작!·멈춰!"와 겹치지 않게)
+	_chant.add_theme_font_override("font", Look.FONT_BOLD if _mobile else Look.font_for(FONT_BIG))
+	_chant.add_theme_font_size_override("font_size", FONT_NORMAL if _mobile else FONT_BIG)
+	_chant.add_theme_constant_override("outline_size", 4 if _mobile else 6)
+	if _mobile and not _portrait:
+		_chant.anchor_top = 0.0
+		_chant.anchor_bottom = 0.0
+		_chant.offset_top = 40.0
+		_chant.offset_bottom = 56.0
+		_chant.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	elif _mobile:
+		_wide_bottom(_chant, bottom + 30.0, 16.0)
+	# 상태 줄(맵 설명 등): 밝은 바닥 위에서도 읽히게 외곽선을 굵게
+	_hint.add_theme_constant_override("outline_size", 5 if _mobile else 3)
+	# 체력바: 모바일은 화면 맨 아래 가운데 (조이스틱·버튼 사이)
+	var w := SpellBar.bar_width()
+	_spell_bar.offset_left = -w / 2.0
+	_spell_bar.offset_right = w / 2.0
+	_spell_bar.offset_top = -12.0 if _mobile else -48.0
+	_spell_bar.offset_bottom = -4.0
+	_shop.set_portrait(_portrait)
+	var shop_size := _shop.custom_minimum_size
+	_shop.offset_left = -shop_size.x / 2.0
+	_shop.offset_right = shop_size.x / 2.0
+	_shop.offset_top = -shop_size.y / 2.0 + 6.0
+	_shop.offset_bottom = shop_size.y / 2.0 + 6.0
+
+
+## 가로로 화면 폭 전체(양옆 8px 여백), 세로는 화면 가운데 기준
+func _wide_center(l: Label, top: float, bottom: float) -> void:
+	l.anchor_left = 0.0
+	l.anchor_right = 1.0
+	l.anchor_top = 0.5
+	l.anchor_bottom = 0.5
+	l.offset_left = 8
+	l.offset_right = -8
+	l.offset_top = top
+	l.offset_bottom = bottom
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+## 가로로 화면 폭 전체, 아래에서 from 위로 height만큼
+func _wide_bottom(l: Label, from: float, height: float) -> void:
+	l.anchor_left = 0.0
+	l.anchor_right = 1.0
+	l.anchor_top = 1.0
+	l.anchor_bottom = 1.0
+	l.offset_left = 8
+	l.offset_right = -8
+	l.offset_top = -from - height
+	l.offset_bottom = -from
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 
 
 func _process(delta: float) -> void:
 	# 가운데 안내: 잠깐 커졌다가 서서히 사라진다
 	_announce_age += delta
+	_announce.pivot_offset = _announce.size / 2.0
+	_banner.pivot_offset = _banner.size / 2.0
 	var pop := clampf(1.0 - _announce_age / 0.15, 0.0, 1.0)
 	_announce.scale = Vector2.ONE * (1.0 + pop * 0.3) * (2.0 if _announce_big else 1.0)
 	_announce.modulate.a = clampf(2.0 - _announce_age / 1.0, 0.0, 1.0)
@@ -457,6 +613,8 @@ func _process(delta: float) -> void:
 	_banner.rotation = sin(_banner_age * 18.0) * 0.04 * bpop
 	_banner.modulate.a = clampf(2.6 - _banner_age / 0.9, 0.0, 1.0)
 	_flash.color.a = maxf(0.0, _flash.color.a - delta * 3.0)
+	if _job_hint > -50.0:   # -99 = 아직 대기실에 안 들어옴. 한 번 시작하면 0에서 멈춘다
+		_job_hint = maxf(0.0, _job_hint - delta)
 	# 소식: 몇 초 뒤 사라진다 (마지막 0.5초는 흐려짐)
 	for line in _feed_lines:
 		line["age"] += delta
@@ -472,7 +630,10 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 	var warmup := phase == Tuning.Phase.WARMUP
 	var mine: Dictionary = frame.get("p", {}).get(me, {})
 	var my_info: Dictionary = roster.get(me, {})
-	_my_job = int(my_info.get("jb", 0))
+	var job_now := int(my_info.get("jb", 0))
+	if job_now != _my_job or _job_hint < -50.0:   # 직업을 바꿨거나 처음 들어왔을 때 설명을 4초 보여 준다
+		_job_hint = 4.0
+	_my_job = job_now
 
 	_update_pill(frame, roster, is_host)
 	_update_board(frame, roster, me, warmup)
@@ -501,6 +662,10 @@ func render(frame: Dictionary, roster: Dictionary, me: int, is_host: bool, statu
 	else:
 		_last_countdown = -1
 	_hint.text = _hint_text(frame, mine, phase)
+	if _mobile and not _portrait:   # 가로: 조작 버튼이 보일 때만 그 사이로 좁힌다 (카운트다운엔 버튼이 없으니 넓게)
+		var narrow := phase == Tuning.Phase.WARMUP or phase == Tuning.Phase.FIGHT
+		_hint.offset_left = 132.0 if narrow else 8.0
+		_hint.offset_right = -232.0 if narrow else -8.0
 
 
 ## 아래 가운데 상태 한 줄: 우선순위 순서로 하나만
@@ -509,6 +674,8 @@ func _hint_text(frame: Dictionary, mine: Dictionary, phase: int) -> String:
 	var arena := int(frame.get("ak", 0))
 	if phase == Tuning.Phase.COUNTDOWN and arena != Tuning.Arena.NORMAL:
 		return Tuning.ARENA_INTRO[arena]
+	if phase == Tuning.Phase.WARMUP and _mobile and not _portrait and _lobby.visible and _job_hint > 0.0:
+		return Tuning.job(_my_job)["desc"]   # 가로 대기실 카드에 자리가 없어서 직업 설명은 여기 (고른 뒤 몇 초만)
 	if phase != Tuning.Phase.FIGHT:
 		return ""
 	if dead:
@@ -568,6 +735,11 @@ func _update_lobby(roster: Dictionary, is_host: bool, show: bool) -> void:
 	if not show:
 		return
 	var online := Net.mode() == "online"
+	# 모바일: 카드를 낮게 — 안내 칸은 온라인 방장(방 코드·초대)이거나 아직 혼자일 때만 ("봇을 추가하면…")
+	var info := not _mobile or (online and is_host)
+	_job_label.visible = not _mobile
+	_lobby_info.visible = info
+	_lobby_sep1.visible = info
 	var enough := roster.size() >= Tuning.MIN_PLAYERS_TO_START
 	_lobby_title.text = "대기실"
 	if not enough:
@@ -590,6 +762,7 @@ func _update_lobby(roster: Dictionary, is_host: bool, show: bool) -> void:
 	_bot_buttons.visible = is_host
 	_start_button.visible = is_host
 	_start_button.disabled = not enough
+	_start_button.text = "경기 시작" if enough else "봇을 추가하세요"   # 모바일은 안내 칸이 없으니 버튼이 대신 알려 준다
 	_wait_label.visible = not is_host
 
 
@@ -684,7 +857,7 @@ func on_event(ev: Dictionary, roster: Dictionary, me: int) -> void:
 			elif ev.get("first", false) and by != 0:
 				show_banner("첫 처치! %s" % _name(roster, by), Look.ACCENT)
 			if ev["id"] == me:
-				announce("탈락! %s가 밀었어요" % _name(roster, by) if by != 0 and by != me else "탈락!", Color("#ff6a6a"))
+				announce("탈락! %s 밀었어요" % _with_josa(_name(roster, by), "이", "가") if by != 0 and by != me else "탈락!", Color("#ff6a6a"))
 			elif by == me:
 				announce("처치! +%dG" % Tuning.GOLD_KILL, Look.ACCENT)
 				_flash_screen(Color(1, 0.95, 0.7, 0.28))
@@ -743,6 +916,15 @@ static func platform_label(platform: int) -> String:
 	return "PC"
 
 
+## 받침에 맞는 조사 ("봇2·보통이", "태준이", "마법사가"). 한글이 아니면 뒤쪽(받침 없음)
+static func _with_josa(word: String, with_batchim: String, without: String) -> String:
+	if word.is_empty():
+		return word + without
+	var code := word.unicode_at(word.length() - 1)
+	var has := code >= 0xAC00 and code <= 0xD7A3 and (code - 0xAC00) % 28 != 0
+	return word + (with_batchim if has else without)
+
+
 static func _name(roster: Dictionary, id: int) -> String:
 	return str(roster.get(id, {}).get("name", "?"))
 
@@ -784,7 +966,7 @@ func _small_button(text: String, on_press: Callable) -> Button:
 func _separator() -> Control:
 	var c := ColorRect.new()
 	c.color = Color(1, 1, 1, 0.1)
-	c.custom_minimum_size = Vector2(0, 1)
+	c.custom_minimum_size = Vector2(1, 1)
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return c
 

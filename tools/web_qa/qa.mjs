@@ -63,7 +63,9 @@ function centroid(frame, match, box) {
 // 내 마법사(1번 자리 = 파란 로브) 색. 처음 한 장에서 캐릭터 주변을 샘플링해 실제 색으로 맞춘다
 const isRobe = (r, g, b) => b > 150 && b > r + 60 && b > g + 25 && g > 60
 // 화염구: 아주 밝은 주황~노랑 (용암보다 밝다)
-const isFire = (r, g, b) => r > 245 && g > 140 && b < 120 && g < 235
+// (단, HUD의 노란 버튼 색 #ffd84d 는 뺀다: 대기실 "경기 시작" 버튼을 화염구로 착각하지 않게)
+const isAccent = (r, g, b) => r > 250 && Math.abs(g - 216) <= 8 && Math.abs(b - 77) <= 8
+const isFire = (r, g, b) => r > 245 && g > 140 && b < 120 && g < 235 && !isAccent(r, g, b)
 
 // 내 캐릭터 추적: 처음엔 HUD(오른쪽 아래 버튼·위아래 글자)를 뺀 영역에서, 그 뒤로는 직전 위치 주변에서만 찾는다
 function track(frames, match = isRobe, radius = 75) {
@@ -72,7 +74,9 @@ function track(frames, match = isRobe, radius = 75) {
   for (const f of frames) {
     const box = prev
       ? [Math.max(0, Math.round(prev.x - radius)), Math.max(0, Math.round(prev.y - radius)), Math.min(f.w, Math.round(prev.x + radius)), Math.min(f.h, Math.round(prev.y + radius))]
-      : [Math.round(f.w * 0.12), Math.round(f.h * 0.08), Math.round(f.w * 0.7), Math.round(f.h * 0.8)]
+      : PORTRAIT   // 세로 화면은 조작 버튼이 아래에 있어서 위쪽 절반에서만 처음 찾는다 (반사막 아이콘의 파랑을 로브로 착각하지 않게)
+        ? [Math.round(f.w * 0.12), Math.round(f.h * 0.08), Math.round(f.w * 0.88), Math.round(f.h * 0.55)]
+        : [Math.round(f.w * 0.12), Math.round(f.h * 0.08), Math.round(f.w * 0.7), Math.round(f.h * 0.8)]
     const c = centroid(f, match, box)
     out.push(c)
     if (c) prev = c
@@ -158,13 +162,14 @@ async function touch(type, points) {
 
 if (THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE })
 
-// 게임 논리 좌표(640×360 기준, 넓은 쪽으로 늘어남) → CSS 좌표
+// 게임 논리 좌표 → CSS 좌표. 폰은 짧은 쪽 288 기준 (settings.gd TOUCH_SHORT_SIDE, 가로 512×288 / 세로 288×512, 긴 쪽은 화면 비율만큼 늘어남)
 const VW = PORTRAIT ? 390 : 844, VH = PORTRAIT ? 844 : 390
-const cssPerLogical = VW / VH > 640 / 360 ? VH / 360 : VW / 640
+const [BW, BH] = PORTRAIT ? [288, 512] : [512, 288]
+const cssPerLogical = Math.min(VW / BW, VH / BH)
 const LW = VW / cssPerLogical, LH = VH / cssPerLogical
 const css = (lx, ly) => [lx * cssPerLogical, ly * cssPerLogical]
-const STICK = [86, LH - 86]   // 고정 조이스틱 중심 (touch_controls.gd stick_center)
-const FIRE_BTN = [LW - 58, LH - 58]
+const STICK = PORTRAIT ? [70, LH - 86] : [86, LH - 86]   // 고정 조이스틱 중심 (touch_controls.gd stick_center)
+const FIRE_BTN = PORTRAIT ? [LW - 46, LH - 52] : [LW - 58, LH - 58]   // 화염구 버튼 (touch_controls.gd buttons)
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [-1, 1], [1, -1]].map(([x, y]) => { const l = Math.hypot(x, y); return [x / l, y / l] })
 const deg = (a) => a * 180 / Math.PI
 const angDiff = (a, b) => { let d = Math.abs(a - b) % (2 * Math.PI); return deg(d > Math.PI ? 2 * Math.PI - d : d) }

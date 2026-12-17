@@ -1,6 +1,6 @@
 class_name PauseMenu
 extends PanelContainer
-## 게임 중 메뉴 (Esc 또는 화면 위 "메뉴" 버튼). 온라인 게임이라 게임은 멈추지 않는다.
+## 게임 중 메뉴 (Esc 또는 화면 위 "메뉴" 버튼). 온라인은 다른 사람이 있어서 멈추지 않고, 혼자 연습은 여는 동안 멈춘다.
 
 signal leave_requested
 
@@ -11,6 +11,10 @@ var _fullscreen: Button
 
 func _ready() -> void:
 	visible = false
+	process_mode = Node.PROCESS_MODE_ALWAYS   # 게임이 멈춰도 메뉴는 움직인다
+	visibility_changed.connect(func() -> void:
+		if Net.mode() == "offline":
+			get_tree().paused = visible)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.07, 0.06, 0.09, 0.95)
@@ -33,7 +37,7 @@ func _ready() -> void:
 	_fullscreen = _button("", func() -> void:
 		Settings.set_fullscreen(not Settings.fullscreen)
 		_refresh())
-	_fullscreen.visible = not OS.has_feature("mobile")
+	_fullscreen.visible = not OS.has_feature("mobile") and not Settings.touch_ui   # 폰에는 F11이 없다
 	box.add_child(_fullscreen)
 
 	var vol_label := Label.new()
@@ -63,7 +67,23 @@ func _ready() -> void:
 	box.add_child(_music)
 
 	box.add_child(_button("나가기 (메인 메뉴로)", func() -> void: leave_requested.emit()))
+	if Settings.touch_ui:   # 손가락으로 누르기 쉽게
+		box.custom_minimum_size.x = 190
+		box.add_theme_constant_override("separation", 8)
+		for b in box.get_children():
+			if b is Button:
+				(b as Button).custom_minimum_size.y = 34
+				Look.style_secondary(b as Button, true)
+			elif b is HSlider:
+				(b as HSlider).custom_minimum_size.y = 28
 	_refresh()
+
+
+## 혼자 연습으로 게임이 멈춰 있을 때도 Esc로 닫히게 (게임 쪽 입력은 멈춰 있다)
+func _unhandled_input(event: InputEvent) -> void:
+	if visible and get_tree().paused and event.is_action_pressed("ui_cancel"):
+		visible = false
+		get_viewport().set_input_as_handled()
 
 
 func toggle() -> void:

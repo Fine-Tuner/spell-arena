@@ -189,7 +189,10 @@ func _process(delta: float) -> void:
 	_update_music(frame)
 	if _touch:
 		var phase: int = frame.get("ph", 0)
-		var acting := phase == Tuning.Phase.WARMUP or phase == Tuning.Phase.FIGHT
+		var mine: Dictionary = frame.get("p", {}).get(me, {})
+		var alive := (int(mine.get("fl", 0)) & PlayerState.FLAG_ALIVE) != 0
+		# 탈락해서 관전 중이면 조작 버튼을 숨긴다 (눌러도 아무 일 없는데 반응하면 헷갈린다)
+		var acting := (phase == Tuning.Phase.WARMUP or phase == Tuning.Phase.FIGHT) and alive
 		_touch.set_state(frame.get("p", {}).get(me, {}), _roster.get(me, {}).get("sp", {}), acting, _roster.get(me, {}).get("br", {}))
 
 
@@ -566,6 +569,7 @@ func _leave(message: String = "") -> void:
 	if _leaving:
 		return
 	_leaving = true
+	get_tree().paused = false   # 혼자 연습 중 메뉴로 멈춰 둔 채 나가는 경우
 	NetLog.add("[game] leave game screen: %s" % (message if message != "" else "내가 나가기를 누름"))
 	NetLog.unexpected_leave = message != ""
 	NetLog.save()

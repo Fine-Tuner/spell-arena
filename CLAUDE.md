@@ -46,6 +46,7 @@
   ```
 - 혼자 테스트: `godot --path . -- --host --bots=3 --autostart` (봇 3명과 바로 경기). 헤드리스로 돌리려면 `--headless --bot --test-seconds=20` 추가
 - 개발용 옵션 전체: `src/dev_args.gd` 맨 위 주석
+- 폰 QA(웹 빌드 필요): `node tools/web_qa/qa.mjs 폴더 [--portrait]`(이동·조준 오차 수치), `node tools/web_qa/ux_tour.mjs 폴더 [--orient=both] [--long]`(진짜 탭으로 화면별 스크린샷). PC에서 폰 배치 보기: `--mobile` + `--resolution 780x1688`(세로)/`1688x780`(가로)
 - 화면 확인: `tools/screenshot.sh 저장경로.png [지연초] [호스트 추가 인자]` → 창을 띄워 PNG 저장 (맥이 깨어 있어야 함)
 - 캐릭터 움직임 녹화: `tools/capture_motion.sh 저장폴더 [--demo-client]` → `--motion-demo` 대본(걷기·돌기·시전·점멸·피격)을 Movie Maker로 녹화해 확대 GIF·구간별 밀착 인화지·떨림 수치(metrics.txt) 생성. 고치기 전/후 비교용
 - 에디터에서 2명: 디버그 → 실행 인스턴스 사용자 지정 → 다중 인스턴스 2개 → 실행. 한쪽 "방 만들기", 다른 쪽 "참가"

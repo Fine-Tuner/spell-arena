@@ -14,9 +14,11 @@ extends Control
 const UNIT := 0.05                 ## 시뮬 1단위 = 5cm (아레나 반지름 150 → 7.5m)
 const CAMERA_PITCH := 42.0         ## 내려다보는 각도 (도). 낮을수록 캐릭터 얼굴·몸이 잘 보인다
 const CAMERA_SIZE := 15.0          ## 화면 세로에 보이는 높이 (m). 작을수록 확대. 월드 끝까지 보이게
-const CAMERA_SIZE_MOBILE := 9.5    ## 모바일: 폰 화면이 작아서 1.6배 확대하고, 대신 카메라가 내 캐릭터를 따라간다
+const CAMERA_SIZE_MOBILE := 9.5    ## 모바일 가로: 폰 화면이 작아서 1.6배 확대하고, 대신 카메라가 내 캐릭터를 따라간다
+const CAMERA_WIDTH_PORTRAIT := 8.2 ## 모바일 세로: 화면 "가로"에 보이는 폭(m). 세로로는 아레나 전체가 보인다
 const FOLLOW_SPEED := 8.0          ## 모바일 카메라가 크게 튄 내 캐릭터(점멸·부활)를 따라잡는 빠르기
-const FOLLOW_EXTRA_TOP := 1.3       ## 모바일 카메라가 PC 화면 범위보다 위로 더 갈 수 있는 거리 (m, 위쪽 UI 높이만큼)
+const FOLLOW_EXTRA_TOP := 3.0       ## 모바일 카메라가 PC 화면 범위보다 위로 더 갈 수 있는 거리 (m, 위쪽 UI 높이만큼)
+const PORTRAIT_FOLLOW_Y := 3.0      ## 세로 화면에서 위아래로 따라가는 거리 (m)
 const FOLLOW_EXTRA_BOTTOM := 0.8    ## 아래로 더 갈 수 있는 거리 (m)
 const FOLLOW_SNAP_DISTANCE := 0.4  ## 이보다 가까우면 카메라를 캐릭터에 딱 붙인다 (m)
 const MOTION_MOBILE := 0.45       ## 모바일: 걸을 때 몸·팔 흔들림 배율 (확대된 화면에서 꿈틀거려 보이지 않게)
@@ -151,9 +153,28 @@ func reset_models() -> void:
 	_models.clear()
 
 
+## 카메라 모양: PC = 세로 15m 고정, 모바일 가로 = 세로 9.5m(확대), 모바일 세로 = 가로 9m 고정(세로로 길게 보인다).
+## 처치 순간 살짝 확대(_punch)도 여기서
+func _apply_camera_shape() -> void:
+	var portrait := _follow and _viewport.size.y > _viewport.size.x
+	_camera.keep_aspect = Camera3D.KEEP_WIDTH if portrait else Camera3D.KEEP_HEIGHT
+	var base_size := (CAMERA_WIDTH_PORTRAIT if portrait else CAMERA_SIZE_MOBILE) if _follow else CAMERA_SIZE
+	_camera.size = base_size * (1.0 - 0.05 * _punch * _punch)
+
+
+## 화면 세로에 보이는 높이(m). 세로 모드는 가로를 고정하니까 비율로 구한다
+func _vertical_extent() -> float:
+	if _camera.keep_aspect == Camera3D.KEEP_HEIGHT:
+		return _camera.size
+	return _camera.size * float(_viewport.size.y) / maxf(float(_viewport.size.x), 1.0)
+
+
+func _meters_per_pixel() -> float:
+	return _vertical_extent() / maxf(float(_viewport.size.y), 1.0)
+
+
 func set_mobile_camera(on: bool) -> void:
 	_follow = on
-	_camera.size = CAMERA_SIZE_MOBILE if on else CAMERA_SIZE
 	_follow_offset = Vector2.ZERO
 	_follow_goal = Vector2.ZERO
 	for model: WizardModel in _models.values():
@@ -190,7 +211,7 @@ func screen_to_world(screen_pos: Vector2) -> Vector2:
 
 ## 시뮬 1단위가 화면에서 몇 픽셀인가 (가로 기준)
 func pixels_per_unit() -> float:
-	return _viewport.size.y / _camera.size * UNIT
+	return _viewport.size.y / _vertical_extent() * UNIT
 
 
 ## 바닥의 원이 화면에서 세로로 얼마나 납작해 보이나
@@ -204,6 +225,7 @@ func render(frame: Dictionary, roster: Dictionary, me: int, delta: float) -> voi
 	_frame = frame
 	_roster = roster
 	_me = me
+	_apply_camera_shape()
 	var radius_m := float(frame.get("ar", Tuning.ARENA_RADIUS)) * UNIT
 	_arena.set_state(radius_m, frame.get("aw", false))
 	_fx.arena_radius = radius_m
@@ -220,8 +242,6 @@ func render(frame: Dictionary, roster: Dictionary, me: int, delta: float) -> voi
 	_sync_frogs(frame.get("fg", []), delta)
 	_sync_tagger(frame, delta)
 	_punch = maxf(0.0, _punch - delta * 4.0)
-	var base_size := CAMERA_SIZE_MOBILE if _follow else CAMERA_SIZE
-	_camera.size = base_size * (1.0 - 0.05 * _punch * _punch)
 	_overlay.update_state(frame, roster, me, delta)
 
 
@@ -828,11 +848,15 @@ func _update_follow(players: Dictionary, delta: float) -> void:
 		var pitch := deg_to_rad(CAMERA_PITCH)
 		# 바닥의 한 점이 카메라 평면에서 어디에 있나: 오른쪽 = x, 위 = 높이·cos - 앞뒤·sin
 		goal = Vector2(d.x, d.y * cos(pitch) - d.z * sin(pitch))
+	# PC 화면(세로 15m, 16:9)이 보여 주는 범위 안에서만 움직인다. 지금 화면이 그보다 크면(세로 모드의 세로) 그 축은 가운데 고정
 	var aspect := float(_viewport.size.x) / maxf(_viewport.size.y, 1.0)
-	var room := (CAMERA_SIZE - _camera.size) * 0.5
+	var half_v := _vertical_extent() * 0.5
+	var room := Vector2(maxf(0.0, CAMERA_SIZE * 0.5 * 16.0 / 9.0 - half_v * aspect), maxf(0.0, CAMERA_SIZE * 0.5 - half_v))
+	if aspect < 1.0:   # 세로 화면: 세로로 거의 다 보이지만, 위쪽 HUD 밑에 내 캐릭터가 숨지 않게 위아래로도 따라간다
+		room.y = maxf(room.y, PORTRAIT_FOLLOW_Y)
 	# 위·아래로는 조금 더 갈 수 있게: 화면 위(라운드 알약·점수판)·아래(체력바·버튼)에 UI가 있어서
 	# 아레나 끝에 선 내 캐릭터가 UI 밑에 숨지 않게 한다 (그만큼 바깥 용암이 더 보일 뿐)
-	goal = goal.clamp(Vector2(-room * aspect, -room - FOLLOW_EXTRA_BOTTOM), Vector2(room * aspect, room + FOLLOW_EXTRA_TOP))
+	goal = goal.clamp(Vector2(-room.x, -room.y - FOLLOW_EXTRA_BOTTOM), Vector2(room.x, room.y + FOLLOW_EXTRA_TOP))
 	_follow_goal = goal
 	# 평소에는 딱 붙어서 따라간다 (따라오는 거리가 프레임마다 달라지면 캐릭터가 화면에서 1픽셀씩 떤다).
 	# 점멸·부활처럼 크게 튈 때만 부드럽게 따라간다.
@@ -847,7 +871,7 @@ func _update_follow(players: Dictionary, delta: float) -> void:
 ## 걷는 동안 캐릭터는 화면의 같은 픽셀에 딱 고정되고 배경만 픽셀 단위로 흐른다.
 ## (예전: 카메라와 캐릭터가 서로 다른 순간에 픽셀을 넘어서, 걷는 캐릭터가 화면에서 1픽셀씩 앞뒤로 떨렸다)
 func _apply_camera_offset() -> void:
-	var meters_per_pixel := _camera.size / maxf(_viewport.size.y, 1.0)
+	var meters_per_pixel := _meters_per_pixel()
 	var goal_px := _follow_goal / meters_per_pixel
 	var lag_px := ((_follow_goal - _follow_offset) / meters_per_pixel).round()   # 부드럽게 따라오는 거리 (정수 픽셀)
 	var px := goal_px.round() - lag_px
@@ -867,6 +891,6 @@ func _snap_to_pixel(node: Node3D) -> void:
 		return
 	var sp := _camera.unproject_position(node.position)
 	var d := sp.round() - sp
-	var meters_per_pixel := _camera.size / maxf(_viewport.size.y, 1.0)
+	var meters_per_pixel := _meters_per_pixel()
 	var basis := _camera.global_transform.basis
 	node.position += basis.x * (d.x * meters_per_pixel) - basis.y * (d.y * meters_per_pixel)

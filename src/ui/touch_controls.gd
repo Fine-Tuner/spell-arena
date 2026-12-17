@@ -21,6 +21,7 @@ const MAIN_BUTTON := 32.0          ## 화염구 (반지름, 640×360 기준 픽�
 const SMALL_BUTTON := 22.0
 const RING_DISTANCE := 72.0        ## 화염구 중심 ~ 작은 버튼 중심
 const EDGE_MARGIN := 58.0          ## 화면 오른쪽·아래 끝 ~ 화염구 중심
+const PORTRAIT_RING := 88.0        ## 세로 화면: 화염구 중심 ~ 작은 버튼 중심 (버튼끼리 안 겹치는 거리)
 
 var input: LocalInput
 var view: Node                     ## world_to_screen / screen_to_world 를 가진 화면
@@ -58,6 +59,13 @@ func set_state(entry: Dictionary, owned: Dictionary, can_act: bool, branches: Di
 
 ## 스킬 버튼 배치: {spell: [중심, 반지름]}. 큰 화염구 버튼을 중심으로 둥글게.
 func buttons() -> Dictionary:
+	if size.y > size.x:   # 세로 화면: 폭이 좁아서 공격 버튼 둘레에 부채꼴로 (왼쪽 → 위)
+		var m := size - Vector2(46, 52)
+		var arc := {Tuning.Spell.LIGHTNING: 180.0, Tuning.Spell.HOMING: 210.0, Tuning.Spell.REFLECT: 240.0, Tuning.Spell.BLINK: 270.0}
+		var o := {Tuning.Spell.FIREBALL: [m, MAIN_BUTTON]}
+		for spell: int in arc:
+			o[spell] = [m + Vector2.from_angle(deg_to_rad(arc[spell])) * PORTRAIT_RING, SMALL_BUTTON]
+		return o
 	var main := size - Vector2(EDGE_MARGIN, EDGE_MARGIN)
 	var out := {Tuning.Spell.FIREBALL: [main, MAIN_BUTTON]}
 	var ring := {
@@ -131,6 +139,8 @@ func _release_all() -> void:
 
 ## 고정 조이스틱 중심 (왼쪽 아래)
 func stick_center() -> Vector2:
+	if size.y > size.x:   # 세로 화면: 왼쪽 끝 쪽으로 (오른쪽 버튼 부채꼴과 안 겹치게)
+		return Vector2(70, size.y - STICK_MARGIN)
 	return Vector2(STICK_MARGIN, size.y - STICK_MARGIN)
 
 
@@ -242,7 +252,10 @@ func _draw() -> void:
 		var radius: float = layout[spell][1]
 		var owned := _owned.has(spell)
 		var pressed := spell == _aim_spell and _aim_finger != -1
-		draw_circle(center, radius, Color(0.08, 0.07, 0.1, 0.75 if owned else 0.35))
+		if not owned:   # 아직 없는 스킬 자리: 흐린 테두리만 (빈 원이 싸움 장면을 가리지 않게)
+			draw_arc(center, radius, 0.0, TAU, 32, Color(1, 1, 1, 0.12), 1.0)
+			continue
+		draw_circle(center, radius, Color(0.08, 0.07, 0.1, 0.8 if pressed else 0.5))
 		if owned:
 			Look.draw_spell_icon(self, spell, center, radius * 1.2)
 			var cd: float = cds[spell] if cds.size() > spell else 0.0

@@ -101,6 +101,8 @@ static func card_desc(card: Dictionary) -> String:
 		return Tuning.AUGMENTS[int(card["a"])]["desc"]
 	var spell := int(card["s"])
 	if k == "sp":
+		if Settings.touch_ui:   # 폰에는 키보드가 없다
+			return SPELL_DESCRIPTIONS.get(spell, "")
 		return "%s\n[%s] 키" % [SPELL_DESCRIPTIONS.get(spell, ""), Controls.SPELL_KEY_LABELS.get(spell, "")]
 	var b := int(card.get("b", 0))
 	return "%s 레벨 업\n%s" % [Tuning.SPELLS[spell]["name"], Tuning.BRANCHES[spell][b - 1]["desc"] if b > 0 else "위력·쿨다운 강화"]
@@ -278,7 +280,7 @@ static func draw_platform_icon(ci: CanvasItem, platform: int, center: Vector2, c
 const PANEL_BG := Color(0.07, 0.06, 0.1, 0.82)
 const PANEL_BORDER := Color(1, 1, 1, 0.14)
 const ACCENT := Color("#ffd84d")        ## 강조(내 이름·시작 버튼·골드)
-const TEXT_DIM := Color(1, 1, 1, 0.62)
+const TEXT_DIM := Color(1, 1, 1, 0.75)
 
 
 static func panel_style(alpha: float = 0.82, margin: int = 6) -> StyleBoxFlat:
@@ -303,3 +305,43 @@ static func style_primary(b: Button) -> void:
 	for c: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(c, Color("#2a1a05"))
 	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.45))
+
+
+## 글자를 폭에 맞게 줄바꿈 (원래 줄바꿈 \n도 지킨다). 카드 설명이 옆 카드·가격 버튼 밑으로 넘치지 않게
+static func wrap_text(text: String, font: Font, font_size: int, max_width: float) -> PackedStringArray:
+	var out := PackedStringArray()
+	for para in text.split("\n"):
+		var line := ""
+		for word in para.split(" "):
+			var trial := word if line == "" else line + " " + word
+			if line != "" and font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > max_width:
+				out.append(line)
+				line = word
+			else:
+				line = trial
+		out.append(line)
+	return out
+
+
+## 보통 버튼: 패널보다 밝은 판 + 테두리 → 한눈에 "누르는 것"으로 보이게.
+## 터치(touch=true)는 마우스 올림 상태가 없으니 hover를 normal과 같게 (탭한 뒤 강조가 남아 보이는 것 방지)
+static func style_secondary(b: Button, touch: bool = false) -> void:
+	var normal := _btn_box(Color(1, 1, 1, 0.1), Color(1, 1, 1, 0.28))
+	var hover := normal if touch else _btn_box(Color(1, 1, 1, 0.18), Color(1, 1, 1, 0.4))
+	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", _btn_box(Color(1, 1, 1, 0.28), ACCENT))
+	b.add_theme_stylebox_override("disabled", _btn_box(Color(1, 1, 1, 0.04), Color(1, 1, 1, 0.1)))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	if touch:
+		b.add_theme_color_override("font_hover_color", b.get_theme_color("font_color"))
+
+
+static func _btn_box(bg: Color, border: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(3)
+	s.set_content_margin_all(4)
+	return s

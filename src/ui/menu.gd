@@ -25,6 +25,8 @@ var _switching := false
 
 
 func _ready() -> void:
+	_apply_layout.call_deferred()   # 버튼이 다 만들어진 뒤에 (모자·직업·따라 하기 버튼은 아래에서 더해진다)
+	Settings.layout_changed.connect(_apply_layout)
 	Bgm.play("shop")
 	Bgm.set_duck(0.0)
 	_background = WorldView3D.new()
@@ -181,6 +183,54 @@ func _join_from_link() -> void:
 	JavaScriptBridge.eval("(function(){var u=new URL(location.href);u.searchParams.delete('room');history.replaceState(null,'',u.toString());})()", true)
 	_code.text = code
 	_join(code)
+
+
+## 메뉴 패널 자리: PC 가로 = 왼쪽(오른쪽에 아레나가 보이게), 폰·세로 화면 = 가운데.
+## 폰 가로는 높이(288)가 모자라서 두 줄(왼쪽: 제목·이름·꾸미기·빠른 시작·혼자 연습 / 오른쪽: 방 만들기·참가·방 목록)로 나눈다
+func _apply_layout() -> void:
+	var center: Control = $Center
+	center.anchor_right = 1.0 if Settings.touch_ui or Settings.portrait else 0.46
+	# 가장 많이 누를 버튼(빠른 시작)은 노랗게 채워서 한눈에 (모바일 게임의 "플레이" 버튼처럼)
+	Look.style_primary(_quick_button)
+	var touch := Settings.touch_ui
+	for b in find_children("*", "Button", true, false):
+		if b != _quick_button:
+			Look.style_secondary(b as Button, touch)
+		(b as Button).custom_minimum_size.y = 32 if touch else 22
+	for e in find_children("*", "LineEdit", true, false):
+		(e as LineEdit).custom_minimum_size.y = 32 if touch else 22
+	_quick_button.custom_minimum_size.y = 38 if touch else 26
+	_set_columns(touch and not Settings.portrait)
+
+
+var _vbox_order: Array[Node] = []   ## 원래 세로 순서 (한 줄로 돌아갈 때)
+var _cols: HBoxContainer
+
+
+func _set_columns(two: bool) -> void:
+	var vbox: VBoxContainer = $Center/Panel/VBox
+	if _vbox_order.is_empty():
+		_vbox_order.assign(vbox.get_children())
+	if _cols == null:
+		_cols = HBoxContainer.new()
+		_cols.add_theme_constant_override("separation", 12)
+		for i in 2:
+			var col := VBoxContainer.new()
+			col.custom_minimum_size.x = 200
+			col.add_theme_constant_override("separation", 5)
+			_cols.add_child(col)
+		$Center/Panel.add_child(_cols)
+	var left := [_title, _name, _quick_button, _practice_button]
+	if _vbox_order.size() > 2:
+		left.insert(2, _vbox_order[2])   # 모자·직업 줄
+	for n: Node in _vbox_order:
+		n.get_parent().remove_child(n)
+		if two:
+			(_cols.get_child(0) if n in left else _cols.get_child(1)).add_child(n)
+		else:
+			vbox.add_child(n)
+	vbox.visible = not two
+	_cols.visible = two
 
 
 ## 모자 꾸미기: 누를 때마다 다음 모양. 뒤 배경의 파란 마법사가 바로 바뀐다 (내 모습 미리 보기)
